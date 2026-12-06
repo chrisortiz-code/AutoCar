@@ -22,10 +22,11 @@ import torch
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from rl_policy.model import load_actor
+from rl_policy.model_registry import DEFAULT_MODEL as DEFAULT_MODEL_NAME
 from rl_policy.inference import PolicyRunner, IMG_SIZE, NUM_LIDAR_RAYS, MAX_DEPTH_MM
 
 CKPT_DIR = os.path.join(os.path.dirname(__file__), "checkpoints")
-DEFAULT_MODEL = "depthonly_curriculum.pt"
+DEFAULT_MODEL = DEFAULT_MODEL_NAME + ".pt"
 
 
 def find_default_checkpoint() -> str:

@@ -16,6 +16,7 @@ import torch
 import cv2
 
 from rl_policy.model import Actor, load_actor, _detect_variant, _remap_keys
+from rl_policy.model_registry import get_model_profile
 
 DEFAULT_DEPTH_RANGE_M = 30.0  # Existing AutoCar models use this range.
 TRACE_DEPTH_RANGE_M = 10.0  # Trace depthonly_curriculum checkpoint training range.
@@ -36,13 +37,17 @@ class PolicyRunner:
     def __init__(self, checkpoint_path: str, device: str = "cuda") -> None:
         self.device = torch.device(device)
         checkpoint_name = os.path.basename(checkpoint_path).lower()
+        self.profile = get_model_profile(checkpoint_path)
         self.depth_range_m = (
-            TRACE_DEPTH_RANGE_M
-            if "depthonly_curriculum" in checkpoint_name
-            else DEFAULT_DEPTH_RANGE_M
+            self.profile.depth_range_m if self.profile else
+            TRACE_DEPTH_RANGE_M if "depthonly_curriculum" in checkpoint_name else DEFAULT_DEPTH_RANGE_M
         )
         self.depth_range_mm = self.depth_range_m * 1000.0
-        print(f"Input depth/state range: {self.depth_range_m:g} m; LiDAR range: {MAX_LIDAR_RANGE_M:g} m")
+        self.lidar_range_m = self.profile.lidar_range_m if self.profile else MAX_LIDAR_RANGE_M
+        self.lidar_range_mm = self.lidar_range_m * 1000.0
+        self.lidar_raw_bins = self.profile.lidar_raw_bins if self.profile else NUM_LIDAR_RAYS
+        self.lidar_deploy_rays = self.profile.lidar_deploy_rays if self.profile else TRACED_LIDAR_RAYS
+        print(f"Input depth/state range: {self.depth_range_m:g} m; LiDAR range: {self.lidar_range_m:g} m")
         if self.device.type == "cuda" and torch.cuda.is_available():
             torch.cuda.set_per_process_memory_fraction(GPU_MEMORY_FRACTION)
             print(f"GPU memory capped at {GPU_MEMORY_FRACTION:.0%} of available")
@@ -69,6 +74,11 @@ class PolicyRunner:
                 f"Neither {checkpoint_path} nor {traced_path} found"
             )
 
+        if self.profile and self.model.state_dim != self.profile.state_dim:
+            raise ValueError(
+                f"Model {self.profile.name} expects state_dim={self.profile.state_dim}, "
+                f"but checkpoint provides {self.model.state_dim}"
+            )
         self.hidden: tuple[torch.Tensor, torch.Tensor] | None = None
         self.step_count = 0
         self.reset()
@@ -188,27 +198,27 @@ class PolicyRunner:
         corresponds to -180° (behind the robot) and index N/2 to 0° (forward).
         Real RPLIDAR reports 0°–360° with 0° forward, so we shift by +180°.
         """
-        ranges = np.full(NUM_LIDAR_RAYS, MAX_LIDAR_RANGE_MM, dtype=np.float32)
+        ranges = np.full(self.lidar_raw_bins, self.lidar_range_mm, dtype=np.float32)
         for pt in scan_points:
             angle = (pt["angle"] + 180.0) % 360.0
-            slot = int(angle * NUM_LIDAR_RAYS / 360.0) % NUM_LIDAR_RAYS
+            slot = int(angle * self.lidar_raw_bins / 360.0) % self.lidar_raw_bins
             dist = float(pt["dist_mm"])
-            if 0 < dist < MAX_LIDAR_RANGE_MM:
+            if 0 < dist < self.lidar_range_mm:
                 ranges[slot] = min(ranges[slot], dist)
-        ranges /= MAX_LIDAR_RANGE_MM
+        ranges /= self.lidar_range_mm
         return torch.from_numpy(ranges).unsqueeze(0).to(self.device)
 
     def _preprocess_lidar_traced(self, scan_points: list[dict]) -> torch.Tensor:
         """Bin scan points into 360 angular slots for traced models."""
-        n = TRACED_LIDAR_RAYS
-        ranges = np.full(n, MAX_LIDAR_RANGE_MM, dtype=np.float32)
+        n = self.lidar_deploy_rays
+        ranges = np.full(n, self.lidar_range_mm, dtype=np.float32)
         for pt in scan_points:
             angle = (pt["angle"] + 180.0) % 360.0
             slot = int(angle * n / 360.0) % n
             dist = float(pt["dist_mm"])
-            if 0 < dist < MAX_LIDAR_RANGE_MM:
+            if 0 < dist < self.lidar_range_mm:
                 ranges[slot] = min(ranges[slot], dist)
-        ranges /= MAX_LIDAR_RANGE_MM
+        ranges /= self.lidar_range_mm
         return torch.from_numpy(ranges).unsqueeze(0).to(self.device)
 
     # ── State vector computation ─────────────────────────────────────
@@ -285,8 +295,8 @@ class PolicyRunner:
             angle = (pt["angle"] + 180.0) % 360.0
             sector_idx = int(angle * num_sectors / 360.0) % num_sectors
             dist = float(pt["dist_mm"])
-            if 0 < dist < MAX_LIDAR_RANGE_MM:
-                norm_dist = dist / MAX_LIDAR_RANGE_MM
+            if 0 < dist < self.lidar_range_mm:
+                norm_dist = dist / self.lidar_range_mm
                 sectors[sector_idx] = min(sectors[sector_idx], norm_dist)
         return sectors
 

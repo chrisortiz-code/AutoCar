@@ -15,6 +15,7 @@ import torch
 import torch.nn as nn
 
 from model import Actor, load_actor
+from model_registry import get_model_profile
 
 CHECKPOINTS_DIR = os.path.join(os.path.dirname(__file__), "checkpoints")
 LIDAR_RAYS = 360
@@ -63,7 +64,9 @@ def export_one(checkpoint_path: str, device: str = "cpu") -> str:
     dummy_state = torch.zeros(batch, actor.state_dim, device=device)
     dummy_h0 = torch.zeros(nl, batch, hd, device=device)
     dummy_c0 = torch.zeros(nl, batch, hd, device=device)
-    dummy_lidar = torch.zeros(batch, LIDAR_RAYS, device=device)
+    profile = get_model_profile(checkpoint_path)
+    lidar_rays = profile.lidar_deploy_rays if profile else LIDAR_RAYS
+    dummy_lidar = torch.zeros(batch, lidar_rays, device=device)
 
     # Verify forward pass works
     with torch.no_grad():

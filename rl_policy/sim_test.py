@@ -35,6 +35,7 @@ from dotenv import load_dotenv
 load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"))
 
 from rl_policy.inference import PolicyRunner, IMG_SIZE, MAX_DEPTH_MM
+from rl_policy.model_registry import DEFAULT_MODEL
 
 # UDP for real motor output
 UDP_HOST = os.getenv("ROBOT_IP", "192.168.2.83")
@@ -689,8 +690,8 @@ def main():
     ckpt = args.checkpoint
     if not ckpt:
         ckpt_dir = os.path.join(os.path.dirname(__file__), "checkpoints")
-        preferred = os.path.join(ckpt_dir, "depthonly_curriculum.pt")
-        preferred_traced = os.path.join(ckpt_dir, "depthonly_curriculum_traced_fp16.pt")
+        preferred = os.path.join(ckpt_dir, DEFAULT_MODEL + ".pt")
+        preferred_traced = preferred.replace(".pt", "_traced_fp16.pt")
         if os.path.isfile(preferred) or os.path.isfile(preferred_traced):
             ckpt = preferred
         else:

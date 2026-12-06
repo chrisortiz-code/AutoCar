@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 
 from api.auth import require_auth
 from api.udp import UDP_HOST, UDP_PORT
+from rl_policy.model_registry import DEFAULT_MODEL, checkpoint_path as resolve_model_checkpoint
 
 router = APIRouter(prefix="/api/rl", tags=["rl"], dependencies=[Depends(require_auth)])
 stream_router = APIRouter(prefix="/api/rl", tags=["rl"])
@@ -99,20 +100,7 @@ OBSTACLE_SECTOR_DEG = 60     # degrees: front sector half-width
 
 # Default model checkpoint — PolicyRunner handles traced-only files
 _CKPT_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "rl_policy", "checkpoints")
-_DEFAULT_MODEL = "depthonly_curriculum.pt"
-DEFAULT_CHECKPOINT = ""
-if os.path.isdir(_CKPT_DIR):
-    _preferred = os.path.join(_CKPT_DIR, _DEFAULT_MODEL)
-    _preferred_traced = _preferred.replace(".pt", "_traced_fp16.pt")
-    if os.path.isfile(_preferred) or os.path.isfile(_preferred_traced):
-        DEFAULT_CHECKPOINT = _preferred
-    else:
-        _candidates = sorted(
-            f for f in os.listdir(_CKPT_DIR)
-            if f.endswith(".pt") and "_traced" not in f
-        )
-        if _candidates:
-            DEFAULT_CHECKPOINT = os.path.join(_CKPT_DIR, _candidates[0])
+DEFAULT_CHECKPOINT = resolve_model_checkpoint(DEFAULT_MODEL, _CKPT_DIR)
 
 
 def _clamp(value, low, high):
@@ -606,7 +594,12 @@ def start_rl(body: RLStartBody = RLStartBody()):
     if _tracker_thread and _tracker_thread.is_alive():
         return {"ok": False, "error": "already running"}
 
-    checkpoint = body.checkpoint if body.checkpoint else DEFAULT_CHECKPOINT
+    if body.checkpoint and not os.path.isabs(body.checkpoint) and not os.path.dirname(body.checkpoint):
+        checkpoint = resolve_model_checkpoint(body.checkpoint, _CKPT_DIR)
+    else:
+        checkpoint = body.checkpoint or DEFAULT_CHECKPOINT
+    if checkpoint.endswith("_traced_fp16.pt"):
+        checkpoint = checkpoint[:-len("_traced_fp16.pt")] + ".pt"
     traced = checkpoint.replace(".pt", "_traced_fp16.pt")
     if not os.path.exists(checkpoint) and not os.path.exists(traced):
         return {"ok": False, "error": f"checkpoint not found: {checkpoint}"}

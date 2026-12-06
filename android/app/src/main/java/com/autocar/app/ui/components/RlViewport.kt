@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,6 +33,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,10 +70,13 @@ fun RlViewport(
     val lidarPoints by rlVm.lidarPoints.collectAsState()
     val driveStatus by rlVm.driveStatus.collectAsState()
     var selectedCheckpoint by remember { mutableStateOf("") }
-    var selectedBackend by remember { mutableStateOf("csrt") }
+    var selectedBackend by remember { mutableStateOf("nanotrack") }
 
-    val backends = listOf("csrt", "vittrack", "orb", "akaze", "sift", "lightglue")
+    val backends = listOf("nanotrack", "sift", "histogram")
 
+    LaunchedEffect(Unit) {
+        rlVm.fetchCheckpoints()
+    }
     DisposableEffect(Unit) {
         onDispose { rlVm.onTabHidden() }
     }
@@ -79,33 +84,38 @@ fun RlViewport(
     val status = rlState.status
     val isIdle = status == "idle"
     val isLoading = status == "loading"
-    val isStreaming = status == "streaming"
+    val isActive = !isIdle && !isLoading && status != ""
 
     val lidarForPlot = remember(lidarPoints) {
         lidarPoints.map { LidarPoint(angle = it.angle, dist_mm = it.distMm, quality = it.quality) }
     }
 
-    if (!isIdle && !isLoading && status != "") {
-        // ── Active: RGB stream, depth+lidar, telemetry ──
+    if (isActive) {
+        // ── Active: sensor-style layout with diagnostics ──
         Column(
             modifier = modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // RGB stream with bbox drawing
-            Box(modifier = Modifier.fillMaxWidth().height(260.dp)) {
+            // ── Camera RGB (full width, natural aspect) ──
+            SectionHeader(
+                title = "Camera",
+                connected = true,
+                detail = if (rlState.fps > 0) "%.1f FPS".format(rlState.fps) else null,
+                trailing = { RlStatusChip(status) },
+            )
+            Box(modifier = Modifier.fillMaxWidth()) {
                 DraggableMjpegView(
                     url = streamUrl,
-                    draggable = isStreaming,
+                    draggable = isActive,
                     onBoxDrawn = { x1, y1, x2, y2 ->
                         rlVm.setReference(x1, y1, x2, y2)
                     },
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                Box(modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
-                    RlStatusChip(status)
-                }
-                if (isStreaming) {
+                if (isActive && rlState.confidence == 0f) {
                     Text(
                         text = "Draw box on target",
                         style = MaterialTheme.typography.labelSmall,
@@ -115,195 +125,34 @@ fun RlViewport(
                 }
             }
 
-            // Depth + LiDAR row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(180.dp)
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                // Annotated depth feed
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(8.dp))
-                        .border(1.dp, Gold.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
-                ) {
-                    if (depthStreamUrl.isNotEmpty()) {
-                        MjpegView(
-                            url = depthStreamUrl,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                    Text(
-                        "DEPTH",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Gold,
-                        modifier = Modifier.align(Alignment.TopStart).padding(4.dp),
-                    )
-                }
-                // LiDAR polar plot
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF0A0A14))
-                        .border(1.dp, Gold.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
-                ) {
-                    if (lidarForPlot.isNotEmpty()) {
-                        LidarPolarPlot(
-                            points = lidarForPlot,
-                            modifier = Modifier.fillMaxSize().padding(4.dp),
-                        )
-                    } else {
-                        Text(
-                            "No LiDAR",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.align(Alignment.Center),
-                        )
-                    }
-                    Text(
-                        "LIDAR",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Gold,
-                        modifier = Modifier.align(Alignment.TopStart).padding(4.dp),
-                    )
-                }
+            // ── Depth (full width) ──
+            SectionHeader(title = "Depth", connected = depthStreamUrl.isNotEmpty())
+            if (depthStreamUrl.isNotEmpty()) {
+                MjpegView(url = depthStreamUrl)
             }
+
+            // ── LiDAR ──
+            SectionHeader(
+                title = "Lidar",
+                connected = lidarForPlot.isNotEmpty(),
+                detail = if (lidarForPlot.isNotEmpty()) "${lidarForPlot.size} pts" else null,
+            )
+            LidarPolarPlot(
+                points = lidarForPlot,
+                modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+            )
 
             if (error != null) {
                 Text(
                     text = "Error: $error",
                     color = StatusRed,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 8.dp),
                 )
             }
 
-            // ── Telemetry section ──
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                // Model info
-                if (rlState.modelVariant.isNotEmpty() || rlState.modelName.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                    ) {
-                        StatCell("Model", rlState.modelName.ifEmpty { rlState.modelVariant })
-                        StatCell("Actions", "${rlState.actionDim}D")
-                        StatCell("LSTM", "#${rlState.lstmStep}")
-                        StatCell("FPS", "%.1f".format(rlState.fps))
-                    }
-                }
-
-                // Latency breakdown bar
-                if (rlState.totalMs > 0) {
-                    Text("Pipeline", style = MaterialTheme.typography.labelSmall, color = Gold)
-                    LatencyBar(
-                        csrtMs = rlState.csrtMs,
-                        policyMs = rlState.policyMs,
-                        totalMs = rlState.totalMs,
-                    )
-                }
-
-                // Action bars
-                if (rlState.actions.isNotEmpty()) {
-                    Text("Actions", style = MaterialTheme.typography.labelSmall, color = Gold)
-                    val names = when (rlState.actionDim) {
-                        2 -> listOf("Fwd", "Yaw")
-                        else -> listOf("Fwd", "Strafe", "Yaw")
-                    }
-                    rlState.actions.forEachIndexed { i, v ->
-                        ActionBar(label = names.getOrElse(i) { "A$i" }, value = v)
-                    }
-                }
-
-                // Motor + depth row
-                if (rlState.motorCmd.size == 4) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                    ) {
-                        StatCell("Vx", "%.2f".format(rlState.motorCmd[0]))
-                        StatCell("Vy", "%.2f".format(rlState.motorCmd[1]))
-                        StatCell("Spd", "%.2f".format(rlState.motorCmd[2]))
-                        StatCell("Rot", "%.2f".format(rlState.motorCmd[3]))
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    StatCell("Conf", "%.0f%%".format(rlState.confidence * 100))
-                    StatCell(
-                        "Target",
-                        if (rlState.targetDepth > 0) "${rlState.targetDepth}mm" else "--",
-                    )
-                    StatCell(
-                        "Depth",
-                        if (rlState.curDepth > 0) "${rlState.curDepth}mm" else "--",
-                    )
-                    StatCell("Dist", "%.2fm".format(rlState.desiredDist))
-                }
-
-                // Motor hardware status
-                Text("Motors", style = MaterialTheme.typography.labelSmall, color = Gold)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    val rcvColor = if (driveStatus.receiver_online) StatusGreen else StatusRed
-                    StatCell("Receiver", if (driveStatus.receiver_online) "Online" else "Offline", rcvColor)
-                    val roles = listOf("BL" to 0, "FL" to 1, "BR" to 2, "FR" to 3)
-                    roles.forEach { (role, nid) ->
-                        val conn = nid in driveStatus.connected
-                        val armed = nid in driveStatus.armed
-                        val motor = driveStatus.motors[nid.toString()]
-                        val (color, label) = when {
-                            conn && armed -> StatusGreen to "%.1fA".format(motor?.current ?: 0f)
-                            conn -> StatusYellow to "Idle"
-                            else -> StatusRed to "N/C"
-                        }
-                        StatCell(motor?.role ?: role, label, color)
-                    }
-                }
-
-                if (rlState.safetyActive) {
-                    Text(
-                        "SAFETY ACTIVE",
-                        color = StatusRed,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.align(Alignment.CenterHorizontally),
-                    )
-                }
-
-                // Buttons
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = { rlVm.reset() },
-                        modifier = Modifier.weight(1f),
-                    ) { Text("Reset") }
-                    Button(
-                        onClick = { rlVm.stop() },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = StatusRed),
-                    ) { Text("Stop", fontWeight = FontWeight.Bold, color = Color.White) }
-                }
-            }
+            // ── Diagnostics ──
+            SectionHeader(title = "Diagnostics", connected = true)
+            RlDiagnosticsPanel(rlVm = rlVm)
         }
     } else {
         // ── Idle / Loading ──
@@ -329,7 +178,7 @@ fun RlViewport(
 
             if (isIdle) {
                 Text(
-                    "CNN+LSTM policy with CSRT tracking at ~4 Hz.\n" +
+                    "CNN+LSTM policy with visual tracking at ~15 Hz.\n" +
                         "Draw a bounding box on the stream to set the target.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -356,7 +205,7 @@ fun RlViewport(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column {
-                        Text("Safety Filter", style = MaterialTheme.typography.bodyMedium)
+                        Text("Safety Filter", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                         Text(
                             if (safetyStatus.enabled) "Enabled — nearest ${safetyStatus.nearestMm}mm"
                             else "Disabled",
@@ -399,7 +248,174 @@ fun RlViewport(
     }
 }
 
+@Composable
+fun RlDiagnosticsPanel(
+    rlVm: RlViewModel = viewModel(),
+    modifier: Modifier = Modifier,
+) {
+    val rlState by rlVm.rlState.collectAsState()
+    val driveStatus by rlVm.driveStatus.collectAsState()
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
+            .border(1.dp, Gold.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        // Model info
+        if (rlState.modelVariant.isNotEmpty() || rlState.modelName.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                StatCell("Model", rlState.modelName.ifEmpty { rlState.modelVariant })
+                StatCell("Actions", "${rlState.actionDim}D")
+                StatCell("LSTM", "#${rlState.lstmStep}")
+                StatCell("FPS", "%.1f".format(rlState.fps))
+            }
+        }
+
+        // Latency breakdown bar
+        if (rlState.totalMs > 0) {
+            Text("Pipeline", style = MaterialTheme.typography.labelSmall, color = Gold)
+            LatencyBar(
+                trackerMs = rlState.trackerMs,
+                policyMs = rlState.policyMs,
+                totalMs = rlState.totalMs,
+            )
+        }
+
+        // Action bars
+        if (rlState.actions.isNotEmpty()) {
+            Text("Actions", style = MaterialTheme.typography.labelSmall, color = Gold)
+            val names = when (rlState.actionDim) {
+                2 -> listOf("Fwd", "Yaw")
+                else -> listOf("Fwd", "Strafe", "Yaw")
+            }
+            rlState.actions.forEachIndexed { i, v ->
+                ActionBar(label = names.getOrElse(i) { "A$i" }, value = v)
+            }
+        }
+
+        // Motor + depth row
+        if (rlState.motorCmd.size == 4) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                StatCell("Vx", "%.2f".format(rlState.motorCmd[0]))
+                StatCell("Vy", "%.2f".format(rlState.motorCmd[1]))
+                StatCell("Spd", "%.2f".format(rlState.motorCmd[2]))
+                StatCell("Rot", "%.2f".format(rlState.motorCmd[3]))
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            StatCell("Conf", "%.0f%%".format(rlState.confidence * 100))
+            StatCell(
+                "Target",
+                if (rlState.targetDepth > 0) "${rlState.targetDepth}mm" else "--",
+            )
+            StatCell(
+                "Depth",
+                if (rlState.curDepth > 0) "${rlState.curDepth}mm" else "--",
+            )
+            StatCell("Dist", "%.2fm".format(rlState.desiredDist))
+        }
+
+        // Motor hardware status
+        Text("Motors", style = MaterialTheme.typography.labelSmall, color = Gold)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            val rcvColor = if (driveStatus.receiver_online) StatusGreen else StatusRed
+            StatCell("Receiver", if (driveStatus.receiver_online) "Online" else "Offline", rcvColor)
+            val roles = listOf("BL" to 0, "FL" to 1, "BR" to 2, "FR" to 3)
+            roles.forEach { (role, nid) ->
+                val conn = nid in driveStatus.connected
+                val armed = nid in driveStatus.armed
+                val motor = driveStatus.motors[nid.toString()]
+                val (color, label) = when {
+                    conn && armed -> StatusGreen to "%.1fA".format(motor?.current ?: 0f)
+                    conn -> StatusYellow to "Idle"
+                    else -> StatusRed to "N/C"
+                }
+                StatCell(motor?.role ?: role, label, color)
+            }
+        }
+
+        if (rlState.safetyActive) {
+            Text(
+                "SAFETY ACTIVE",
+                color = StatusRed,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+        }
+
+        // Buttons
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(
+                onClick = { rlVm.reset() },
+                modifier = Modifier.weight(1f),
+            ) { Text("Reset") }
+            Button(
+                onClick = { rlVm.stop() },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = StatusRed),
+            ) { Text("Stop", fontWeight = FontWeight.Bold, color = Color.White) }
+        }
+    }
+}
+
 // ── Private composables ──
+
+@Composable
+private fun SectionHeader(
+    title: String,
+    connected: Boolean,
+    detail: String? = null,
+    trailing: @Composable (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleLarge, color = Gold)
+            Text(
+                text = if (connected) "LIVE" else "OFF",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (connected) StatusGreen else StatusRed,
+            )
+            if (detail != null) {
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+        if (trailing != null) {
+            trailing()
+        }
+    }
+}
 
 @Composable
 private fun RlStatusChip(status: String) {
@@ -434,9 +450,9 @@ private fun StatCell(label: String, value: String, valueColor: Color? = null) {
 }
 
 @Composable
-private fun LatencyBar(csrtMs: Float, policyMs: Float, totalMs: Float) {
+private fun LatencyBar(trackerMs: Float, policyMs: Float, totalMs: Float) {
     val max = maxOf(totalMs, 1f)
-    val csrtFrac = (csrtMs / max).coerceIn(0f, 1f)
+    val csrtFrac = (trackerMs / max).coerceIn(0f, 1f)
     val policyFrac = (policyMs / max).coerceIn(0f, 1f)
     val otherFrac = (1f - csrtFrac - policyFrac).coerceAtLeast(0f)
 
@@ -461,7 +477,7 @@ private fun LatencyBar(csrtMs: Float, policyMs: Float, totalMs: Float) {
                         contentAlignment = Alignment.Center,
                     ) {
                         if (csrtFrac > 0.15f) {
-                            Text("CSRT", fontSize = 7.sp, color = Color.White, maxLines = 1)
+                            Text("Track", fontSize = 7.sp, color = Color.White, maxLines = 1)
                         }
                     }
                 }

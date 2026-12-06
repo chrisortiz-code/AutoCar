@@ -14,7 +14,7 @@ data class RlState(
     @SerialName("desired_dist") val desiredDist: Float = 1f,
     @SerialName("target_depth") val targetDepth: Int = 0,
     @SerialName("cur_depth") val curDepth: Int = 0,
-    @SerialName("csrt_ms") val csrtMs: Float = 0f,
+    @SerialName("tracker_ms") val trackerMs: Float = 0f,
     @SerialName("preprocess_ms") val preprocessMs: Float = 0f,
     @SerialName("policy_ms") val policyMs: Float = 0f,
     @SerialName("total_ms") val totalMs: Float = 0f,
@@ -34,7 +34,7 @@ data class RlCheckpointList(
 data class RlStartBody(
     @SerialName("desired_dist") val desiredDist: Float = 1.0f,
     val checkpoint: String = "",
-    val backend: String = "csrt",
+    val backend: String = "nanotrack",
 )
 
 @Serializable

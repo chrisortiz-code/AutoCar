@@ -99,6 +99,7 @@ private fun SectionHeader(
             Text(
                 text = detail,
                 style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(top = 4.dp),
             )
         }

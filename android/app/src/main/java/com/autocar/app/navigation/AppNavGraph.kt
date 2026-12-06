@@ -46,6 +46,7 @@ import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.autocar.app.data.gamepad.GamepadManager
+import com.autocar.app.data.model.LidarPoint
 import com.autocar.app.ui.components.FaceViewport
 import com.autocar.app.ui.components.GamepadControlsButton
 import com.autocar.app.ui.components.GamepadNavEffect
@@ -73,6 +75,8 @@ import com.autocar.app.ui.components.MjpegView
 import com.autocar.app.ui.components.ColorViewport
 import com.autocar.app.ui.components.ConfigViewport
 import com.autocar.app.ui.components.ObjectTrackViewport
+import com.autocar.app.ui.components.DraggableMjpegView
+import com.autocar.app.ui.components.RlDiagnosticsPanel
 import com.autocar.app.ui.components.RlViewport
 import com.autocar.app.ui.components.TerminalViewport
 import com.autocar.app.ui.components.SensorViewport
@@ -133,10 +137,10 @@ fun AppNavGraph(
     val layoutMode by settingsVm.layoutMode.collectAsState()
 
     // Hoisted state for gamepad navigation
-    var selectedTab by remember { mutableStateOf(NavTab.Sensors) }
+    val selectedTab by settingsVm.selectedTab.collectAsState()
     var faceBackend by remember { mutableStateOf("mediapipe") }
     var faceMode by remember { mutableStateOf("trace") }
-    var trackBackend by remember { mutableStateOf("orb") }
+    var trackBackend by remember { mutableStateOf("nanotrack") }
     var trackMode by remember { mutableStateOf("trace") }
     var colorMode by remember { mutableStateOf("trace") }
     var pathsSelectedIndex by remember { mutableIntStateOf(0) }
@@ -182,7 +186,7 @@ fun AppNavGraph(
     GamepadNavEffect(
         gamepadManager = gamepadManager,
         currentTab = selectedTab,
-        onTabChange = { selectedTab = it },
+        onTabChange = { settingsVm.selectTab(it) },
         faceBackend = faceBackend,
         onFaceBackendChange = { faceBackend = it },
         faceMode = faceMode,
@@ -299,7 +303,7 @@ fun AppNavGraph(
                 PhoneLayout(
                     gamepadManager = gamepadManager,
                     selectedTab = selectedTab,
-                    onTabChange = { selectedTab = it },
+                    onTabChange = { settingsVm.selectTab(it) },
                     faceVm = faceVm,
                     trackVm = trackVm,
                     rlVm = rlVm,
@@ -734,8 +738,105 @@ private fun ColumnScope.GridLayout(
                     onModeChange = onTrackModeChange,
                 )
             }
-            Viewport.Rl -> Box(modifier = Modifier.weight(1f)) {
-                RlViewport(rlVm = rlVm)
+            Viewport.Rl -> {
+                val rlState by rlVm.rlState.collectAsState()
+                val rlStreamUrl by rlVm.streamUrl.collectAsState()
+                val rlDepthUrl by rlVm.depthStreamUrl.collectAsState()
+                val rlLidarPoints by rlVm.lidarPoints.collectAsState()
+                val rlStatus = rlState.status
+                val rlIsActive = rlStatus != "idle" && rlStatus != "loading" && rlStatus != ""
+                val rlCanDraw = rlIsActive
+
+                val rlLidarForPlot = remember(rlLidarPoints) {
+                    rlLidarPoints.map { LidarPoint(angle = it.angle, dist_mm = it.distMm, quality = it.quality) }
+                }
+
+                if (!rlIsActive) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        RlViewport(rlVm = rlVm)
+                    }
+                } else {
+                    // Keep polling alive — RlViewport's DisposableEffect
+                    // kills polls on dispose, but we still need them here
+                    DisposableEffect(Unit) {
+                        rlVm.ensurePolling()
+                        onDispose { rlVm.onTabHidden() }
+                    }
+                    Row(modifier = Modifier.weight(1f)) {
+                        // Left column — RGB camera + Depth
+                        Column(
+                            modifier = Modifier
+                                .weight(1.4f)
+                                .fillMaxSize(),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                            ) {
+                                DraggableMjpegView(
+                                    url = rlStreamUrl,
+                                    draggable = rlCanDraw,
+                                    onBoxDrawn = { x1, y1, x2, y2 ->
+                                        rlVm.setReference(x1, y1, x2, y2)
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    .pointerInput(Unit) {
+                                        detectTapGestures(onLongPress = { onExpandedCellChange(GridCell.Depth) })
+                                    },
+                            ) {
+                                if (rlDepthUrl.isNotEmpty()) {
+                                    MjpegView(url = rlDepthUrl, modifier = Modifier.fillMaxSize())
+                                }
+                            }
+                        }
+                        // Right column — Lidar + Diagnostics
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize(),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .clipToBounds()
+                                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    .pointerInput(Unit) {
+                                        detectTapGestures(onLongPress = { onExpandedCellChange(GridCell.Lidar) })
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                LidarPolarPlot(
+                                    points = rlLidarForPlot,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    .pointerInput(Unit) {
+                                        detectTapGestures(onLongPress = { onExpandedCellChange(GridCell.Panel) })
+                                    },
+                            ) {
+                                RlDiagnosticsPanel(
+                                    rlVm = rlVm,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                    }
+                }
             }
             Viewport.Color -> Box(modifier = Modifier.weight(1f)) {
                 ColorViewport(

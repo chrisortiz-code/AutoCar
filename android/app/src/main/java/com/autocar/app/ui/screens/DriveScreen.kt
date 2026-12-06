@@ -190,6 +190,7 @@ fun DriveScreen(
         Text(
             text = if (driveStatus.moving) "Status: Moving" else "Status: Idle",
             style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
         )
 
         Spacer(Modifier.height(8.dp))

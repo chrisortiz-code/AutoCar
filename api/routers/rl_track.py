@@ -237,7 +237,7 @@ def _load_model_async(checkpoint_path, result_holder, stop_event):
         result_holder[0] = runner
 
 
-def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="sift"):
+def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
     global _latest_jpeg, _latest_depth_jpeg, _reset_flag
 
     with _lock:
@@ -578,7 +578,7 @@ class SetRefBody(BaseModel):
 class RLStartBody(BaseModel):
     desired_dist: float = Field(1.0, description="Target follow distance in meters")
     checkpoint: str = Field("", description="Model checkpoint path (empty = default)")
-    backend: str = Field("sift", description="Tracker backend: sift, orb, akaze")
+    backend: str = Field("nanotrack", description="Tracker backend: nanotrack, sift, histogram")
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────

@@ -25,8 +25,6 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,19 +67,6 @@ fun TerminalViewport(
             onConnect = { terminalVm.connectSsh() },
             onDisconnect = { terminalVm.disconnectSsh() },
         )
-
-        // Options
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        ) {
-            Checkbox(
-                checked = state.diffDrive,
-                onCheckedChange = { terminalVm.setDiffDrive(it) },
-                colors = CheckboxDefaults.colors(checkedColor = Gold),
-            )
-            Text("Differential drive", style = MaterialTheme.typography.bodyMedium)
-        }
 
         // Two process panels stacked vertically
         ProcessPanel(

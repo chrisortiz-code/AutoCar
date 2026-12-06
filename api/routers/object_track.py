@@ -341,7 +341,7 @@ class SetRefBody(BaseModel):
 
 
 class TrackStartBody(BaseModel):
-    backend: str = "sift"
+    backend: str = "nanotrack"
     follow: bool = True
 
 

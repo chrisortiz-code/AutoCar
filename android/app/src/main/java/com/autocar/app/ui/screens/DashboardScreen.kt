@@ -286,7 +286,7 @@ private fun SettingsDropdown(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Layout", style = MaterialTheme.typography.bodyLarge)
+                    Text("Layout", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = layoutMode == "grid",
@@ -446,7 +446,7 @@ private fun StatusCard(
         ) {
             Column {
                 Text(text = title, style = MaterialTheme.typography.titleLarge, color = GoldLight)
-                Text(text = detail, style = MaterialTheme.typography.bodyLarge)
+                Text(text = detail, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             }
             Icon(
                 imageVector = icon
@@ -492,12 +492,13 @@ private fun MotorCard(
                         .clip(CircleShape)
                         .background(indicatorColor)
                 )
-                Text(text = role, style = MaterialTheme.typography.titleSmall)
+                Text(text = role, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             }
             if (motor != null && isConnected) {
                 Text(
                     text = "%.1fA".format(motor.current),
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 if (hasError) {
                     Text(

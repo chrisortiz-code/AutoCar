@@ -47,7 +47,7 @@ import com.autocar.app.viewmodel.TrackViewModel
 fun ObjectTrackViewport(
     trackVm: TrackViewModel = viewModel(),
     modifier: Modifier = Modifier,
-    selectedBackend: String = "sift",
+    selectedBackend: String = "nanotrack",
     onBackendChange: ((String) -> Unit)? = null,
     selectedMode: String = "trace",
     onModeChange: ((String) -> Unit)? = null,
@@ -71,15 +71,15 @@ fun ObjectTrackViewport(
     val status = trackState.status
     val isIdle = status == "idle"
     val isLoading = status == "loading"
-    val isStreaming = status == "streaming"
+    val isActive = !isIdle && !isLoading && status != ""
 
-    if (!isIdle && !isLoading && status != "") {
+    if (isActive) {
         // ── Active states: stream fills space, controls pinned at bottom ──
         Box(modifier = modifier.fillMaxSize()) {
             // Stream with drag-to-select
             DraggableMjpegView(
                 url = streamUrl,
-                draggable = isStreaming,
+                draggable = isActive,
                 onBoxDrawn = { x1, y1, x2, y2 ->
                     trackVm.setReference(x1, y1, x2, y2)
                 },
@@ -111,7 +111,7 @@ fun ObjectTrackViewport(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 // Prompt when no reference set
-                if (isStreaming) {
+                if (trackState.confidence == 0f) {
                     Text(
                         text = "Draw a box around the target to track",
                         style = MaterialTheme.typography.bodyMedium,
@@ -215,7 +215,13 @@ fun ObjectTrackViewport(
                     TrackModeButton("Follow", activeMode == "follow") { setMode("follow") }
                 }
 
-                // Backend is fixed to sift
+                // ── Backend selector ──
+                Text("Backend", style = MaterialTheme.typography.labelLarge, color = Gold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("nanotrack", "sift", "histogram").forEach { b ->
+                        TrackModeButton(b.uppercase(), activeBackend == b) { setBackend(b) }
+                    }
+                }
 
                 // ── Start button ──
                 Button(

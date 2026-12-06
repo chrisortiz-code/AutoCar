@@ -135,7 +135,7 @@ class RlViewModel(app: Application) : AndroidViewModel(app) {
         motorJob = null
     }
 
-    fun start(desiredDist: Float = 1.0f, checkpoint: String = "", backend: String = "csrt") = viewModelScope.launch {
+    fun start(desiredDist: Float = 1.0f, checkpoint: String = "", backend: String = "nanotrack") = viewModelScope.launch {
         try {
             val baseUrl = store.baseUrl.first()
             val base = baseUrl.trimEnd('/')
@@ -201,6 +201,12 @@ class RlViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             _error.value = e.message
         }
+    }
+
+    fun ensurePolling() {
+        if (pollingJob == null || pollingJob?.isActive != true) startPolling()
+        if (lidarJob == null || lidarJob?.isActive != true) startLidarPolling()
+        if (motorJob == null || motorJob?.isActive != true) startMotorPolling()
     }
 
     fun onTabHidden() {

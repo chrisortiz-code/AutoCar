@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.autocar.app.data.settings.SettingsStore
+import com.autocar.app.navigation.NavTab
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,6 +32,10 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     val layoutMode: StateFlow<String> = store.layoutMode
         .stateIn(viewModelScope, SharingStarted.Eagerly, SettingsStore.DEFAULT_LAYOUT_MODE)
+
+    private val _selectedTab = MutableStateFlow(NavTab.Sensors)
+    val selectedTab: StateFlow<NavTab> = _selectedTab.asStateFlow()
+    fun selectTab(tab: NavTab) { _selectedTab.value = tab }
 
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected.asStateFlow()

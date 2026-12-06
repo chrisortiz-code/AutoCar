@@ -28,7 +28,6 @@ data class TerminalUiState(
     val sshConnected: Boolean = false,
     val connecting: Boolean = false,
     val connectionError: String? = null,
-    val diffDrive: Boolean = false,
     val api: ProcessStatus = ProcessStatus(),
     val receiver: ProcessStatus = ProcessStatus(),
 )
@@ -51,10 +50,6 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
         private const val WORK_DIR = "/home/jamesortiz17/AutoCar"
         private const val API_CMD = "cd $WORK_DIR && python -m api"
         private const val RECEIVER_CMD = "cd $WORK_DIR && python robot/universal_receiver.py"
-    }
-
-    fun setDiffDrive(enabled: Boolean) {
-        _state.value = _state.value.copy(diffDrive = enabled)
     }
 
     fun connectSsh() = viewModelScope.launch(Dispatchers.IO) {
@@ -82,10 +77,9 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun startProcess(id: ProcessId) {
-        val diffFlag = if (_state.value.diffDrive) " --diff-drive" else ""
         val cmd = when (id) {
             ProcessId.API_SERVER -> API_CMD
-            ProcessId.UNIVERSAL_RECEIVER -> RECEIVER_CMD + diffFlag
+            ProcessId.UNIVERSAL_RECEIVER -> RECEIVER_CMD
         }
         updateProcess(id) { it.copy(state = ProcessState.STARTING, lines = emptyList(), error = null) }
 

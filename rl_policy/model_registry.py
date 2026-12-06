@@ -21,9 +21,9 @@ class ModelProfile:
 
 
 MODEL_PROFILES = {
-    "depthonly_curriculum_largernet_3000it_2026-12-05_00-06-11": ModelProfile(
-        name="depthonly_curriculum_largernet_3000it_2026-12-05_00-06-11",
-        display_name="Trace depth only large network (3,000 iters)",
+    "largernet_3000it_2026-12-05_00-06-11": ModelProfile(
+        name="largernet_3000it_2026-12-05_00-06-11",
+        display_name="Large network (3,000 iters)",
         training_run="2026-12-05_00-06-11",
         depth_range_m=10.0,
         lidar_range_m=30.0,
@@ -33,9 +33,9 @@ MODEL_PROFILES = {
         lidar_sector_count=12,
         lidar_embedding_dim=128,
     ),
-    "depthonly_curriculum_reward_v1_3000it_2026-12-05_11-40-22": ModelProfile(
-        name="depthonly_curriculum_reward_v1_3000it_2026-12-05_11-40-22",
-        display_name="Trace depth only reward redesign v1 (3,000 iters)",
+    "new_reward_v1_3000it_2026-12-05_11-40-22": ModelProfile(
+        name="new_reward_v1_3000it_2026-12-05_11-40-22",
+        display_name="New reward v1 (3,000 iters)",
         training_run="2026-12-05_11-40-22",
         depth_range_m=10.0,
         lidar_range_m=30.0,
@@ -46,7 +46,7 @@ MODEL_PROFILES = {
         lidar_embedding_dim=128,
     ),
 }
-DEFAULT_MODEL = "depthonly_curriculum_reward_v1_3000it_2026-12-05_11-40-22"
+DEFAULT_MODEL = "new_reward_v1_3000it_2026-12-05_11-40-22"
 
 
 def _model_stem(value: str) -> str:

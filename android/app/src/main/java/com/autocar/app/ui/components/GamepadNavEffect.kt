@@ -81,7 +81,7 @@ fun GamepadNavEffect(
 ) {
     val tabs = NavTab.entries.toList()
     val faceBackends = listOf("mediapipe", "yolo", "yunet", "scrfd")
-    val trackBackends = listOf("orb", "akaze", "sift", "lightglue")
+    val trackBackends = listOf("nanotrack", "sift", "histogram")
 
     // Keep references fresh inside the long-lived LaunchedEffect
     val curTab by rememberUpdatedState(currentTab)
@@ -465,6 +465,12 @@ private fun ControlsContent(currentTab: NavTab) {
             NavTab.Sensors -> {
                 ControlRow("D-pad U/D", "Cycle feeds")
                 ControlRow("L1 / R1", "Cycle panel")
+            }
+            NavTab.Rl -> {
+                SectionLabel("Idle")
+                ControlRow("L1 / R1", "Cycle model")
+                SectionLabel("Active")
+                ControlRow("Circle", "Reset tracker")
             }
             NavTab.Color -> {
                 ControlRow("Triangle", "Toggle Trace/Follow")

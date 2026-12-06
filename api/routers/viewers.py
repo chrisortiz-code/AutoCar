@@ -593,9 +593,8 @@ h1{color:#c8a94e;font-size:1.2rem;margin-bottom:8px}
   <div class="controls">
     <select id="sel-ckpt"><option value="">Default model</option></select>
     <select id="sel-backend">
-      <option value="csrt">CSRT</option><option value="orb">ORB</option>
-      <option value="akaze">AKAZE</option><option value="sift">SIFT</option>
-      <option value="lightglue">LightGlue</option>
+      <option value="nanotrack">NanoTrack</option><option value="sift">SIFT</option>
+      <option value="histogram">Histogram</option>
     </select>
     <label style="display:flex;align-items:center;gap:4px;font-size:12px">
       <input type="checkbox" id="chk-safety"/> Safety

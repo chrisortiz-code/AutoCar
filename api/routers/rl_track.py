@@ -401,43 +401,38 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="sift"):
                         scan_points = scan_data.get("points", [])
                         lidar_ok = len(scan_points) > 0
 
-                    if bbox is not None:
-                        confidence = bbox.confidence
+                    confidence = bbox.confidence if bbox is not None else 0.0
+                    cur_depth = 0
 
-                        # Provide depth (zeros if no RealSense)
-                        if depth_frame is None:
-                            depth_frame = np.zeros((fh, fw), dtype=np.uint16)
+                    # Provide depth (zeros if no RealSense)
+                    if depth_frame is None:
+                        depth_frame = np.zeros((fh, fw), dtype=np.uint16)
 
-                        t_pre = time.perf_counter()
-                        raw_actions = runner.step(
-                            frame, depth_frame, bbox, scan_points, desired_dist_m,
-                        )
-                        policy_ms = (time.perf_counter() - t_pre) * 1000.0
+                    t_pre = time.perf_counter()
+                    raw_actions = runner.step(
+                        frame, depth_frame, bbox, scan_points, desired_dist_m,
+                    )
+                    policy_ms = (time.perf_counter() - t_pre) * 1000.0
 
-                        # Block motor output if lidar-equipped model has no lidar data
-                        if runner.has_lidar and not lidar_ok:
-                            raw_actions = [0.0] * len(raw_actions)
-                            with _lock:
-                                _state["safety_active"] = True
+                    # Block motor output if lidar-equipped model has no lidar data
+                    if runner.has_lidar and not lidar_ok:
+                        raw_actions = [0.0] * len(raw_actions)
+                        with _lock:
+                            _state["safety_active"] = True
 
-                        # Sample current depth at target
-                        cur_depth = 0
-                        if depth_frame is not None:
-                            cpx = int(bbox.cx * fw)
-                            cpy = int(bbox.cy * fh)
-                            r = max(1, int(min(bbox.w, bbox.h) * min(fw, fh) * 0.1))
-                            roi = depth_frame[
-                                max(0, cpy - r):min(fh, cpy + r),
-                                max(0, cpx - r):min(fw, cpx + r),
-                            ]
-                            valid = roi[roi > 0]
-                            cur_depth = int(np.median(valid)) if len(valid) > 0 else 0
-                    else:
-                        # Target lost
-                        raw_actions = [0.0, 0.0, 0.0]
-                        policy_ms = 0.0
-                        confidence = 0.0
-                        cur_depth = 0
+                    # Sample current depth at target
+                    if bbox is not None and depth_frame is not None:
+                        cpx = int(bbox.cx * fw)
+                        cpy = int(bbox.cy * fh)
+                        r = max(1, int(min(bbox.w, bbox.h) * min(fw, fh) * 0.1))
+                        roi = depth_frame[
+                            max(0, cpy - r):min(fh, cpy + r),
+                            max(0, cpx - r):min(fw, cpx + r),
+                        ]
+                        valid = roi[roi > 0]
+                        cur_depth = int(np.median(valid)) if len(valid) > 0 else 0
+
+                    if bbox is None:
                         time_lost = now - last_seen
                         if time_lost >= STOP_TIMEOUT:
                             runner.reset()

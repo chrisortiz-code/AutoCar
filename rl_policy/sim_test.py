@@ -668,6 +668,8 @@ def main():
                         help=f"Jetson IP for real motors (default: {UDP_HOST})")
     parser.add_argument("--udp-port", type=int, default=UDP_PORT,
                         help=f"UDP port (default: {UDP_PORT})")
+    parser.add_argument("--no-avoidance", action="store_true",
+                        help="Disable reactive obstacle avoidance")
     args = parser.parse_args()
 
     # UDP socket for real motors
@@ -805,14 +807,13 @@ def main():
             last_depth = depth
             last_scan = scan
 
-            if bbox is not None:
-                raw_actions = runner.step(rgb, depth, bbox, scan, desired_dist)
-            else:
-                raw_actions = [0.0] * runner.action_dim
-                runner.reset()
+            raw_actions = runner.step(rgb, depth, bbox, scan, desired_dist)
 
             # Reactive avoidance runs always — even without a target
-            raw_actions, avoiding = reactive_avoid(raw_actions, scan)
+            if not args.no_avoidance:
+                raw_actions, avoiding = reactive_avoid(raw_actions, scan)
+            else:
+                avoiding = False
             vx, vy, ts, rs = scale_actions(raw_actions)
             motor_cmd = (vx, vy, ts, rs)
 

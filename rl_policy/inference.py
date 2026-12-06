@@ -52,8 +52,13 @@ class PolicyRunner:
             torch.cuda.set_per_process_memory_fraction(GPU_MEMORY_FRACTION)
             print(f"GPU memory capped at {GPU_MEMORY_FRACTION:.0%} of available")
 
-        traced_path = checkpoint_path.replace(".pt", "_traced_fp16.pt")
-        has_raw = os.path.exists(checkpoint_path)
+        if checkpoint_path.endswith("_traced_fp16.pt"):
+            traced_path = checkpoint_path
+            raw_path = checkpoint_path.replace("_traced_fp16.pt", ".pt")
+        else:
+            raw_path = checkpoint_path
+            traced_path = checkpoint_path.replace(".pt", "_traced_fp16.pt")
+        has_raw = os.path.exists(raw_path)
         has_traced = os.path.exists(traced_path)
 
         if has_traced:
@@ -62,12 +67,12 @@ class PolicyRunner:
             self.traced.eval()
             self.fp16 = True
             if has_raw:
-                self.model = load_actor(checkpoint_path, device)
+                self.model = load_actor(raw_path, device)
             else:
                 self.model = self._build_model_from_traced(traced_path, device)
         elif has_raw:
             self.traced = None
-            self.model = load_actor(checkpoint_path, device)
+            self.model = load_actor(raw_path, device)
             self.fp16 = False
         else:
             raise FileNotFoundError(

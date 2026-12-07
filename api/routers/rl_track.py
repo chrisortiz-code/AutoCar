@@ -425,8 +425,8 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
                 t_track = time.perf_counter()
                 bbox = tracker.find(frame)
                 tracker_ms = (time.perf_counter() - t_track) * 1000.0
-                # Reject low-confidence fallback detections
-                if bbox is not None and bbox.fallback and bbox.confidence < 0.85:
+                # Reject detections below the tracker's own confidence threshold
+                if bbox is not None and bbox.confidence < tracker.min_confidence:
                     bbox = None
                 if bbox is not None:
                     last_seen = now

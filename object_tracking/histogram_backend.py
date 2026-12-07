@@ -35,6 +35,7 @@ class HistogramMatcher(ObjectMatcher):
 
     def __init__(self, min_confidence=_MIN_CONFIDENCE):
         self._min_confidence = min_confidence
+        self.min_confidence = min_confidence
         self._ref_hist = None
         self._ref_w = 0
         self._ref_h = 0

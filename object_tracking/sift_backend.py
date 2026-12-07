@@ -25,6 +25,7 @@ class SIFTMatcher(ObjectMatcher):
             {"checks": 50},
         )
         self._min_confidence = min_confidence
+        self.min_confidence = min_confidence
         self._ref_kp = None
         self._ref_des = None
         self._ref_shape = None

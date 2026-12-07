@@ -19,6 +19,7 @@ class ObjectMatcher:
     """Base class — all backends implement set_reference() and find()."""
 
     name: str = "base"
+    min_confidence: float = 0.5
 
     def set_reference(self, image_bgr):
         """Set the reference image (tight crop of target object)."""
@@ -65,6 +66,7 @@ class WithFallback(ObjectMatcher):
         self._primary = primary
         self._fallback = ColorBlobFallback()
         self.name = primary.name
+        self.min_confidence = primary.min_confidence
 
     def set_reference(self, image_bgr):
         self._primary.set_reference(image_bgr)

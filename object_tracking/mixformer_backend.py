@@ -77,6 +77,7 @@ class MixFormerMatcher(ObjectMatcher):
     name = "mixformer"
 
     def __init__(self):
+        self.min_confidence = _CONF_THRESHOLD
         model_path = os.path.join(_MODEL_DIR, _MODEL_FILE)
         if not os.path.isfile(model_path):
             raise FileNotFoundError(

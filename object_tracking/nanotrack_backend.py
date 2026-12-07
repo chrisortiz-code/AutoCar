@@ -60,6 +60,7 @@ class NanoTrackMatcher(ObjectMatcher):
                 + "\n\nDownload from OpenCV's model zoo"
             )
         self._min_confidence = min_confidence
+        self.min_confidence = min_confidence
         self._tracker = None
         self._ref_hist = None
 

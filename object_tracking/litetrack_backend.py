@@ -85,6 +85,7 @@ class LiteTrackMatcher(ObjectMatcher):
     name = "litetrack"
 
     def __init__(self):
+        self.min_confidence = _CONF_THRESHOLD
         t_path = os.path.join(_MODEL_DIR, _TEMPLATE_MODEL)
         s_path = os.path.join(_MODEL_DIR, _SEARCH_MODEL)
         for p, n in [(t_path, _TEMPLATE_MODEL), (s_path, _SEARCH_MODEL)]:

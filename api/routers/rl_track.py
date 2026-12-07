@@ -96,9 +96,14 @@ COAST_TIMEOUT = 0.5     # seconds: coast on last command
 STOP_TIMEOUT = 2.0      # seconds: stop and reset LSTM
 
 # Reactive obstacle avoidance — overrides policy when lidar sees close objects
-OBSTACLE_DANGER_MM = 400     # mm: start avoiding
-OBSTACLE_CRITICAL_MM = 200   # mm: hard stop forward, full strafe
-OBSTACLE_SECTOR_DEG = 60     # degrees: front sector half-width
+OBSTACLE_DANGER_MM = 700     # mm: start avoiding
+OBSTACLE_CRITICAL_MM = 400   # mm: hard stop forward, full strafe
+OBSTACLE_SECTOR_DEG = 75     # degrees: front sector half-width
+
+# Depth-camera safety — blocks forward motion when center depth is too close
+DEPTH_DANGER_MM = 600        # mm: start dampening forward
+DEPTH_CRITICAL_MM = 300      # mm: zero forward completely
+DEPTH_ROI_FRAC = 0.3         # fraction of frame center to sample
 
 # Default model checkpoint — PolicyRunner handles traced-only files
 _CKPT_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "rl_policy", "checkpoints")
@@ -167,6 +172,31 @@ def _reactive_avoid(raw_actions, scan_points):
     if len(actions) >= 2:
         actions[1] += repulse_strafe
 
+    return actions, True
+
+
+def _depth_safety(raw_actions, depth_frame):
+    """Dampen forward motion when the depth camera sees close obstacles."""
+    if depth_frame is None:
+        return raw_actions, False
+    fh, fw = depth_frame.shape[:2]
+    margin_x = int(fw * (1 - DEPTH_ROI_FRAC) / 2)
+    margin_y = int(fh * (1 - DEPTH_ROI_FRAC) / 2)
+    roi = depth_frame[margin_y:fh - margin_y, margin_x:fw - margin_x]
+    valid = roi[(roi > 0) & (roi < 10000)]
+    if len(valid) < 50:
+        return raw_actions, False
+    near_mm = float(np.percentile(valid, 10))
+    if near_mm >= DEPTH_DANGER_MM:
+        return raw_actions, False
+    actions = list(raw_actions)
+    if near_mm <= DEPTH_CRITICAL_MM:
+        if actions[0] > 0:
+            actions[0] = 0.0
+    else:
+        scale = (near_mm - DEPTH_CRITICAL_MM) / (DEPTH_DANGER_MM - DEPTH_CRITICAL_MM)
+        if actions[0] > 0:
+            actions[0] *= scale
     return actions, True
 
 
@@ -462,6 +492,10 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
 
                     # Reactive avoidance runs always — even during search
                     raw_actions, avoiding = _reactive_avoid(raw_actions, scan_points)
+
+                    # Depth-camera safety — dampen forward when close obstacles in view
+                    raw_actions, depth_blocked = _depth_safety(raw_actions, depth_frame)
+                    avoiding = avoiding or depth_blocked
 
                     # Scale actions to motor commands
                     vx, vy, trans_speed, rot_speed = _scale_actions(raw_actions)

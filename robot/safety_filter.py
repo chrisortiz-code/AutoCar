@@ -34,8 +34,8 @@ def _clamp(v, lo, hi):
 
 
 class SafetyFilter:
-    def __init__(self, enabled=True, min_dist_mm=250, slow_dist_mm=800,
-                 fov_half_deg=60, block_threshold=0.8, deflect_gain=1.5,
+    def __init__(self, enabled=True, min_dist_mm=450, slow_dist_mm=1200,
+                 fov_half_deg=75, block_threshold=0.6, deflect_gain=1.8,
                  min_quality=10):
         self.enabled = enabled
         self.min_dist_mm = min_dist_mm

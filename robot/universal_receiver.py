@@ -304,10 +304,10 @@ def main():
                         help="Differential drive mode: back two motors only (BL, BR)")
     parser.add_argument("--no-safety", action="store_true",
                         help="Disable lidar safety filter on startup")
-    parser.add_argument("--safety-min-dist", type=int, default=250,
-                        help="Safety filter min distance in mm (default 250)")
-    parser.add_argument("--safety-slow-dist", type=int, default=800,
-                        help="Safety filter slow distance in mm (default 800)")
+    parser.add_argument("--safety-min-dist", type=int, default=450,
+                        help="Safety filter min distance in mm (default 450)")
+    parser.add_argument("--safety-slow-dist", type=int, default=1200,
+                        help="Safety filter slow distance in mm (default 1200)")
     parser.add_argument("--transport", choices=["can", "odrive-can", "usb", "auto"],
                         default="auto",
                         help="Motor transport: odrive-can (recommended), can (raw), usb, or auto-detect")

@@ -48,9 +48,9 @@ def status():
 
 @router.post("/config")
 def config(body: SafetyConfig):
-    min_d = body.min_dist_mm if body.min_dist_mm is not None else 250
-    slow_d = body.slow_dist_mm if body.slow_dist_mm is not None else 800
-    fov = body.fov_half_deg if body.fov_half_deg is not None else 60.0
+    min_d = body.min_dist_mm if body.min_dist_mm is not None else 450
+    slow_d = body.slow_dist_mm if body.slow_dist_mm is not None else 1200
+    fov = body.fov_half_deg if body.fov_half_deg is not None else 75.0
     send_safety_config(min_d, slow_d, fov)
     return {"ok": True, "min_dist_mm": min_d, "slow_dist_mm": slow_d, "fov_half_deg": fov}
 

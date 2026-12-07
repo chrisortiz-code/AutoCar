@@ -62,9 +62,9 @@ MAX_RANGE_SPEED = 7.0       # turns/s
 MAX_ROT_SPEED = 7.0         # turns/s
 
 # Reactive obstacle avoidance (must match rl_track.py)
-OBSTACLE_DANGER_MM = 400
-OBSTACLE_CRITICAL_MM = 200
-OBSTACLE_SECTOR_DEG = 60
+OBSTACLE_DANGER_MM = 700
+OBSTACLE_CRITICAL_MM = 400
+OBSTACLE_SECTOR_DEG = 75
 
 
 def _clamp(v, lo, hi):

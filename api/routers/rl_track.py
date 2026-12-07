@@ -404,7 +404,7 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
                     _draw_text(snap, "RL target set", (px1, max(py1 - 8, 14)), (0, 255, 255))
                     _, fbuf = cv2.imencode(".jpg", snap, [cv2.IMWRITE_JPEG_QUALITY, 70])
                     frozen_jpeg = fbuf.tobytes()
-                    frozen_until = time.time() + 1.0
+                    frozen_until = time.time() + 0.3
                     with _lock:
                         _state["status"] = "tracking"
                         _latest_jpeg = frozen_jpeg
@@ -425,6 +425,9 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
                 t_track = time.perf_counter()
                 bbox = tracker.find(frame)
                 tracker_ms = (time.perf_counter() - t_track) * 1000.0
+                # Reject low-confidence fallback detections
+                if bbox is not None and bbox.fallback and bbox.confidence < 0.85:
+                    bbox = None
                 if bbox is not None:
                     last_seen = now
 
@@ -483,8 +486,10 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
                     search_active = search_cmds is not None
                     if search_active:
                         # Spatial controller is searching — use its commands
+                        # Negate yaw: search planner uses +yaw=left, but
+                        # YAW_SCALE=-1 inverts downstream, so pre-invert here
                         s_fwd, s_str, s_yaw = search_cmds
-                        raw_actions = [s_fwd, s_str, s_yaw]
+                        raw_actions = [s_fwd, s_str, -s_yaw]
                         # Update dead-reckoning from search commands
                         spatial_ctrl.update_pose_from_command(
                             s_fwd, s_str, s_yaw, policy_interval,

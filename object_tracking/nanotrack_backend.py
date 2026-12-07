@@ -51,7 +51,7 @@ def _relocate(frame_bgr, crop, orig_x, orig_y):
 class NanoTrackMatcher(ObjectMatcher):
     name = "nanotrack"
 
-    def __init__(self, min_confidence=0.55):
+    def __init__(self, min_confidence=0.65):
         missing = _check_models()
         if missing:
             raise FileNotFoundError(
@@ -110,5 +110,5 @@ class NanoTrackMatcher(ObjectMatcher):
         self._tracker = None
 
 
-def create(min_confidence=0.55, **_kwargs):
+def create(min_confidence=0.65, **_kwargs):
     return NanoTrackMatcher(min_confidence=min_confidence)

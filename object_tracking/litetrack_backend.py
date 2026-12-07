@@ -27,6 +27,7 @@ _FEAT_SIZE = _SEARCH_SIZE // _STRIDE  # 16
 
 _MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 _STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+_CONF_THRESHOLD = 0.5
 
 
 def _sample_target(image, bbox_xywh, factor, output_sz):
@@ -185,6 +186,8 @@ class LiteTrackMatcher(ObjectMatcher):
 
         confidence = float(np.max(score))
         confidence = max(0.0, min(1.0, confidence))
+        if confidence < _CONF_THRESHOLD:
+            return None
 
         x, y, bw, bh = self._state
         return Match(

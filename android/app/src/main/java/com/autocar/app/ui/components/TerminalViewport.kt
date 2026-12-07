@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -58,6 +59,9 @@ fun TerminalViewport(
 ) {
     val state by terminalVm.state.collectAsState()
 
+    val gitPullOutput by terminalVm.gitPullOutput.collectAsState()
+    val gitPullRunning by terminalVm.gitPullRunning.collectAsState()
+
     Column(modifier = modifier.fillMaxSize().padding(8.dp)) {
         // SSH connection bar
         SshConnectionBar(
@@ -67,6 +71,44 @@ fun TerminalViewport(
             onConnect = { terminalVm.connectSsh() },
             onDisconnect = { terminalVm.disconnectSsh() },
         )
+
+        // Git pull button
+        if (state.sshConnected) {
+            Spacer(Modifier.size(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = { terminalVm.runGitPull() },
+                    enabled = !gitPullRunning,
+                    colors = ButtonDefaults.buttonColors(containerColor = Gold),
+                    modifier = Modifier.height(36.dp),
+                ) {
+                    if (gitPullRunning) {
+                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = GoldDark)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Pulling…", color = GoldDark, fontSize = 13.sp)
+                    } else {
+                        Icon(Icons.Default.Refresh, null, Modifier.size(16.dp), tint = GoldDark)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Git Pull", color = GoldDark, fontSize = 13.sp)
+                    }
+                }
+                if (gitPullOutput.isNotEmpty()) {
+                    Text(
+                        text = gitPullOutput.last(),
+                        color = if (gitPullOutput.last().startsWith("[error]")) StatusRed else Color(0xFFB0B0B0),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.size(8.dp))
 
         // Two process panels stacked vertically
         ProcessPanel(

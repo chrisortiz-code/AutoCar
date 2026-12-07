@@ -133,6 +133,27 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
         updateProcess(id) { it.copy(lines = emptyList()) }
     }
 
+    private val _gitPullOutput = MutableStateFlow<List<String>>(emptyList())
+    val gitPullOutput: StateFlow<List<String>> = _gitPullOutput.asStateFlow()
+
+    private val _gitPullRunning = MutableStateFlow(false)
+    val gitPullRunning: StateFlow<Boolean> = _gitPullRunning.asStateFlow()
+
+    fun runGitPull() = viewModelScope.launch(Dispatchers.IO) {
+        if (_gitPullRunning.value) return@launch
+        _gitPullRunning.value = true
+        _gitPullOutput.value = listOf("$ git pull")
+        try {
+            val process = sshManager.execStreaming("cd $WORK_DIR && git pull")
+            process.output.collect { line ->
+                _gitPullOutput.value = (_gitPullOutput.value + line).takeLast(50)
+            }
+        } catch (e: Exception) {
+            _gitPullOutput.value = _gitPullOutput.value + "[error] ${e.message}"
+        }
+        _gitPullRunning.value = false
+    }
+
     private fun updateProcess(id: ProcessId, update: (ProcessStatus) -> ProcessStatus) {
         _state.value = when (id) {
             ProcessId.API_SERVER -> _state.value.copy(api = update(_state.value.api))

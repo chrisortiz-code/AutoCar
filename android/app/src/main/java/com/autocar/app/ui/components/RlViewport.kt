@@ -69,8 +69,10 @@ fun RlViewport(
     val safetyStatus by rlVm.safetyStatus.collectAsState()
     val lidarPoints by rlVm.lidarPoints.collectAsState()
     val driveStatus by rlVm.driveStatus.collectAsState()
-    var selectedCheckpoint by remember { mutableStateOf("") }
-    var selectedBackend by remember { mutableStateOf("nanotrack") }
+    val savedBackend by rlVm.savedBackend.collectAsState()
+    val savedCheckpoint by rlVm.savedCheckpoint.collectAsState()
+    var selectedCheckpoint by remember(savedCheckpoint) { mutableStateOf(savedCheckpoint) }
+    var selectedBackend by remember(savedBackend) { mutableStateOf(savedBackend) }
 
     val backends = listOf("nanotrack", "sift", "histogram")
 
@@ -188,14 +190,14 @@ fun RlViewport(
                     ModelSelector(
                         checkpoints = checkpoints,
                         selected = selectedCheckpoint,
-                        onSelect = { selectedCheckpoint = it },
+                        onSelect = { selectedCheckpoint = it; rlVm.saveCheckpoint(it) },
                     )
                 }
 
                 BackendSelector(
                     backends = backends,
                     selected = selectedBackend,
-                    onSelect = { selectedBackend = it },
+                    onSelect = { selectedBackend = it; rlVm.saveBackend(it) },
                 )
 
                 // Safety toggle

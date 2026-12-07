@@ -177,6 +177,8 @@ class MixFormerMatcher(ObjectMatcher):
             self._online_max_template = _preprocess(crop, _TEMPLATE_SIZE)
 
         confidence = max(0.0, min(1.0, pred_score))
+        if confidence < _CONF_THRESHOLD:
+            return None
         x, y, w, h = self._state
         return Match(
             cx=(x + w / 2) / self._fw,

@@ -16,9 +16,11 @@ import com.autocar.app.data.settings.SettingsStore
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class RlViewModel(app: Application) : AndroidViewModel(app) {
@@ -48,6 +50,14 @@ class RlViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _driveStatus = MutableStateFlow(DriveStatus())
     val driveStatus: StateFlow<DriveStatus> = _driveStatus.asStateFlow()
+
+    val savedBackend: StateFlow<String> = store.rlBackend
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "nanotrack")
+    val savedCheckpoint: StateFlow<String> = store.rlCheckpoint
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
+
+    fun saveBackend(value: String) = viewModelScope.launch { store.setRlBackend(value) }
+    fun saveCheckpoint(value: String) = viewModelScope.launch { store.setRlCheckpoint(value) }
 
     private var pollingJob: Job? = null
     private var lidarJob: Job? = null

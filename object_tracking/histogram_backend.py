@@ -19,7 +19,7 @@ _CHANNELS = [0, 1]
 _STRIDE_RATIO = 0.25
 _SCALES = [0.5, 0.7, 1.0, 1.4, 2.0]
 _MIN_WINDOW = 24
-_MIN_CONFIDENCE = 0.35
+_MIN_CONFIDENCE = 0.55
 
 
 def _calc_hist(image_bgr):

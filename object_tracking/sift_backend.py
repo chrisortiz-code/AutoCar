@@ -18,7 +18,7 @@ MIN_MATCHES = 8
 class SIFTMatcher(ObjectMatcher):
     name = "sift"
 
-    def __init__(self, n_features=0, min_confidence=0.15):
+    def __init__(self, n_features=0, min_confidence=0.55):
         self._sift = cv2.SIFT_create(nfeatures=n_features)
         self._flann = cv2.FlannBasedMatcher(
             {"algorithm": 1, "trees": 5},  # FLANN_INDEX_KDTREE
@@ -82,5 +82,5 @@ class SIFTMatcher(ObjectMatcher):
         return Match(cx=cx, cy=cy, w=w, h=h, confidence=confidence, angle=angle)
 
 
-def create(n_features=0, min_confidence=0.15, **_kwargs):
+def create(n_features=0, min_confidence=0.55, **_kwargs):
     return SIFTMatcher(n_features=n_features, min_confidence=min_confidence)

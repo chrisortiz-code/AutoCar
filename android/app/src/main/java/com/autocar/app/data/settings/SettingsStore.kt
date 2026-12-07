@@ -28,6 +28,8 @@ class SettingsStore(private val context: Context) {
 
         private val SSH_USERNAME = stringPreferencesKey("ssh_username")
         private val SSH_PASSWORD = stringPreferencesKey("ssh_password")
+        private val RL_BACKEND = stringPreferencesKey("rl_backend")
+        private val RL_CHECKPOINT = stringPreferencesKey("rl_checkpoint")
     }
 
     val host: Flow<String> = context.dataStore.data.map { it[HOST] ?: DEFAULT_HOST }
@@ -66,5 +68,16 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setSshPassword(value: String) {
         context.dataStore.edit { it[SSH_PASSWORD] = value }
+    }
+
+    val rlBackend: Flow<String> = context.dataStore.data.map { it[RL_BACKEND] ?: "nanotrack" }
+    val rlCheckpoint: Flow<String> = context.dataStore.data.map { it[RL_CHECKPOINT] ?: "" }
+
+    suspend fun setRlBackend(value: String) {
+        context.dataStore.edit { it[RL_BACKEND] = value }
+    }
+
+    suspend fun setRlCheckpoint(value: String) {
+        context.dataStore.edit { it[RL_CHECKPOINT] = value }
     }
 }

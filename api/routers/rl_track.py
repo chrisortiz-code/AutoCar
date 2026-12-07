@@ -32,7 +32,7 @@ stream_router = APIRouter(prefix="/api/rl", tags=["rl"])
 # ── State ─────────────────────────────────────────────────────────────
 _lock = threading.Lock()
 _state = {
-    "status": "idle",       # idle | loading | streaming | tracking | lost
+    "status": "idle",       # idle | loading | streaming | tracking | lost | searching
     "status_msg": "",
     "confidence": 0.0,
     "actions": [0.0, 0.0, 0.0],
@@ -50,6 +50,8 @@ _state = {
     "model_name": "",
     "action_dim": 3,
     "safety_active": False,
+    "search_phase": "",
+    "search_attempts": 0,
 }
 _tracker_thread = None
 _stop_event = threading.Event()
@@ -247,6 +249,9 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
     import sys
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
     from object_tracking.base import create_matcher
+    from spatial_tracker.controller import SpatialController
+
+    spatial_ctrl = SpatialController()
 
     # Start camera immediately
     use_realsense = _camera_reader is not None and _camera_reader.connected
@@ -337,6 +342,7 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
                 has_reference = False
                 frozen_jpeg = None
                 frozen_until = 0.0
+                spatial_ctrl.reset()
                 if runner is not None:
                     runner.reset()
                 if driving:
@@ -359,6 +365,7 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
 
                 if (px2 - px1) > 10 and (py2 - py1) > 10:
                     tracker.set_reference_roi(frame, px1, py1, px2, py2)
+                    spatial_ctrl.set_reference(frame, px1, py1, px2, py2)
                     runner.reset()
                     has_reference = True
                     # Freeze stream briefly
@@ -432,20 +439,36 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
                         valid = roi[roi > 0]
                         cur_depth = int(np.median(valid)) if len(valid) > 0 else 0
 
+                    # Update spatial controller with current frame + lidar
+                    search_cmds, search_info = spatial_ctrl.update(
+                        frame, depth_frame, scan_points,
+                    )
+
                     if bbox is None:
                         time_lost = now - last_seen
                         if time_lost >= STOP_TIMEOUT:
                             runner.reset()
 
-                    # Reactive avoidance runs always — even without a target
+                    # Decide action source: RL policy vs spatial search
+                    search_active = search_cmds is not None
+                    if search_active:
+                        # Spatial controller is searching — use its commands
+                        s_fwd, s_str, s_yaw = search_cmds
+                        raw_actions = [s_fwd, s_str, s_yaw]
+                        # Update dead-reckoning from search commands
+                        spatial_ctrl.update_pose_from_command(
+                            s_fwd, s_str, s_yaw, policy_interval,
+                        )
+
+                    # Reactive avoidance runs always — even during search
                     raw_actions, avoiding = _reactive_avoid(raw_actions, scan_points)
 
                     # Scale actions to motor commands
                     vx, vy, trans_speed, rot_speed = _scale_actions(raw_actions)
                     motor_cmd = [vx, vy, trans_speed, rot_speed]
 
-                    # Send motor command (or stop if negligible and target lost)
-                    if bbox is None and not avoiding:
+                    # Send motor command
+                    if bbox is None and not search_active and not avoiding:
                         time_lost = now - last_seen
                         if time_lost >= COAST_TIMEOUT and driving:
                             udp_sock.sendto(b"S", udp_dest)
@@ -460,9 +483,15 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
                         driving = True
 
                     total_ms = tracker_ms + policy_ms
-                    status = "tracking" if bbox is not None else (
-                        "lost" if (now - last_seen) >= COAST_TIMEOUT else "tracking"
-                    )
+                    if bbox is not None:
+                        status = "tracking"
+                    elif search_active:
+                        status = "searching"
+                    elif (now - last_seen) >= COAST_TIMEOUT:
+                        status = "lost"
+                    else:
+                        status = "tracking"
+
                     with _lock:
                         _state.update(
                             status=status,
@@ -475,6 +504,8 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
                             total_ms=round(total_ms, 1),
                             motor_cmd=motor_cmd,
                             safety_active=avoiding,
+                            search_phase=search_info.get("search_phase", ""),
+                            search_attempts=search_info.get("search_attempts", 0),
                         )
 
                     last_policy_tick = now
@@ -510,6 +541,15 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
                 _draw_text(display, f"conf={bbox.confidence:.0%}", (bx1, max(by1 - 8, 14)), (0, 255, 0))
                 if cdepth > 0:
                     _draw_text(display, f"{cdepth / 1000:.2f}m", (bx1, by2 + 16), (0, 255, 0))
+            elif has_reference and spatial_ctrl.is_searching:
+                phase = spatial_ctrl.search_state
+                attempts = spatial_ctrl.planner.attempts
+                _draw_text(display, f"SEARCHING: {phase}", (8, 20), (0, 165, 255))
+                _draw_text(display, f"attempt {attempts}", (8, 40), (0, 165, 255))
+                tgt = spatial_ctrl.local_map.target
+                if tgt.valid:
+                    age = tgt.time_since_seen()
+                    _draw_text(display, f"last seen {age:.1f}s ago", (8, 60), (0, 165, 255))
             elif has_reference:
                 _draw_text(display, "TARGET LOST", (8, 20), (0, 0, 255))
 
@@ -558,12 +598,14 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
             udp_sock.sendto(b"S", udp_dest)
         udp_sock.close()
         tracker.close()
+        spatial_ctrl.reset()
         if cap and not use_realsense:
             cap.release()
         model_thread.join(timeout=10)
         with _lock:
             _state.update(status="idle", confidence=0.0, actions=[0.0, 0.0, 0.0],
-                          lstm_step=0, fps=0.0)
+                          lstm_step=0, fps=0.0, search_phase="",
+                          search_attempts=0)
 
 
 # ── Request models ────────────────────────────────────────────────────

@@ -10,6 +10,12 @@ import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.connection.channel.direct.Session
 import net.schmizz.sshj.connection.channel.direct.Signal
 import net.schmizz.sshj.transport.verification.PromiscuousVerifier
+import net.schmizz.sshj.userauth.method.AuthKeyboardInteractive
+import net.schmizz.sshj.userauth.method.AuthPassword
+import net.schmizz.sshj.userauth.method.ChallengeResponseProvider
+import net.schmizz.sshj.userauth.password.PasswordFinder
+import net.schmizz.sshj.userauth.password.Resource
+
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -32,7 +38,27 @@ class SshManager {
         val ssh = SSHClient()
         ssh.addHostKeyVerifier(PromiscuousVerifier())
         ssh.connect(host, 22)
-        ssh.authPassword(username, password)
+        val pwFinder = object : PasswordFinder {
+            override fun reqPassword(resource: Resource<*>?) = password.toCharArray()
+            override fun shouldRetry(resource: Resource<*>?) = false
+        }
+        val kbInteractive = AuthKeyboardInteractive(object : ChallengeResponseProvider {
+            override fun getSubmethods() = emptyList<String>()
+            override fun respond(
+                resource: Resource<*>?,
+                name: String?,
+                instruction: String?,
+                prompts: MutableList<String>?,
+                echo: MutableList<Boolean>?,
+            ): MutableList<CharArray> {
+                return (prompts ?: mutableListOf()).map { password.toCharArray() }.toMutableList()
+            }
+        })
+        try {
+            ssh.auth(username, AuthPassword(pwFinder), kbInteractive)
+        } catch (_: Exception) {
+            ssh.authPassword(username, password)
+        }
         client = ssh
     }
 

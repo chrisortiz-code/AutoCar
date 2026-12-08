@@ -43,20 +43,10 @@ class SshManager {
             override fun shouldRetry(resource: Resource<*>?) = false
         }
         val kbInteractive = AuthKeyboardInteractive(object : ChallengeResponseProvider {
+            override fun getSubmethods(): List<String> = emptyList()
             override fun init(resource: Resource<*>?, name: String?, instruction: String?) {}
-            override fun getSubmethods() = emptyList<String>()
-            override fun getResponse(prompt: String?, echo: Boolean): CharArray {
-                return password.toCharArray()
-            }
-            override fun respond(
-                resource: Resource<*>?,
-                name: String?,
-                instruction: String?,
-                prompts: MutableList<String>?,
-                echo: MutableList<Boolean>?,
-            ): MutableList<CharArray> {
-                return (prompts ?: mutableListOf()).map { password.toCharArray() }.toMutableList()
-            }
+            override fun getResponse(prompt: String?, echo: Boolean): CharArray = password.toCharArray()
+            override fun shouldRetry(): Boolean = false
         })
         try {
             ssh.auth(username, AuthPassword(pwFinder), kbInteractive)

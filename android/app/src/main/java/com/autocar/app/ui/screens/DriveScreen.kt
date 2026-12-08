@@ -157,9 +157,11 @@ fun DriveScreen(
                         val isConn = role in motorsData.connected
                         val hasError = (motor?.error ?: 0) != 0
                         val isArmed = motor?.armed ?: false
+                        val hasCurrentWarn = role in motorsData.current_warnings
                         val color = when {
                             hasError -> StatusRed
                             !isConn -> StatusRed
+                            hasCurrentWarn -> Color(0xFFFF8C00)
                             isArmed -> StatusGreen
                             else -> StatusYellow
                         }
@@ -178,6 +180,32 @@ fun DriveScreen(
                                 style = MaterialTheme.typography.labelSmall,
                             )
                         }
+                    }
+                }
+            }
+
+            if (motorsData.current_warnings.isNotEmpty()) {
+                Surface(
+                    color = Color(0xFFFF8C00).copy(alpha = 0.15f),
+                    shape = RoundedCornerShape(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = Color(0xFFFF8C00),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            "  High current: ${motorsData.current_warnings.joinToString(", ")} — may need recalibration",
+                            color = Color(0xFFFF8C00),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
             }

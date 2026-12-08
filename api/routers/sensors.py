@@ -172,12 +172,18 @@ async def ws_sensors(websocket: WebSocket):
                     "position": raw.get("positions", {}).get(role, 0.0),
                     "axis_state": raw.get("axis_states", {}).get(role, 0),
                 }
+            current_warnings = [
+                motors[str(nid)]["role"]
+                for nid in ALL_IDS
+                if abs(motors[str(nid)].get("current", 0.0)) > 8.0
+            ]
             msg["motors"] = {
                 "connected": connected,
                 "armed": armed,
                 "motors": motors,
                 "receiver_online": receiver_online,
                 "uptime": raw.get("uptime", 0.0),
+                "current_warnings": current_warnings,
             }
 
             await websocket.send_json(msg)

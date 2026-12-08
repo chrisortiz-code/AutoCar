@@ -14,6 +14,8 @@ from api.udp import (
 
 router = APIRouter(prefix="/api/safety", tags=["safety"], dependencies=[Depends(require_auth)])
 
+_local_enabled = True
+
 
 class SafetyConfig(BaseModel):
     min_dist_mm: int = Field(None, description="Full-stop distance in mm")
@@ -23,12 +25,16 @@ class SafetyConfig(BaseModel):
 
 @router.post("/enable")
 def enable():
+    global _local_enabled
+    _local_enabled = True
     send_safety_toggle(True)
     return {"ok": True, "enabled": True}
 
 
 @router.post("/disable")
 def disable():
+    global _local_enabled
+    _local_enabled = False
     send_safety_toggle(False)
     return {"ok": True, "enabled": False}
 
@@ -37,12 +43,13 @@ def disable():
 def status():
     raw = query_motor_status()
     safety = raw.get("safety", {})
+    receiver_online = "error" not in raw
     return {
-        "enabled": safety.get("enabled", False),
+        "enabled": safety.get("enabled", _local_enabled) if receiver_online else _local_enabled,
         "lidar_connected": safety.get("lidar_connected", False),
         "last_action": safety.get("last_action", "unknown"),
         "nearest_mm": safety.get("nearest_mm", -1),
-        "receiver_online": "error" not in raw,
+        "receiver_online": receiver_online,
     }
 
 

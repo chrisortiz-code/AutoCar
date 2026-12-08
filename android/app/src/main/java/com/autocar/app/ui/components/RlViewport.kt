@@ -209,7 +209,8 @@ fun RlViewport(
                     Column {
                         Text("Safety Filter", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                         Text(
-                            if (safetyStatus.enabled) "Enabled — nearest ${safetyStatus.nearestMm}mm"
+                            if (safetyStatus.enabled && safetyStatus.nearestMm > 0) "Enabled — nearest ${safetyStatus.nearestMm}mm"
+                            else if (safetyStatus.enabled) "Enabled"
                             else "Disabled",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

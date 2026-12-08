@@ -45,6 +45,9 @@ class SshManager {
         val kbInteractive = AuthKeyboardInteractive(object : ChallengeResponseProvider {
             override fun init(resource: Resource<*>?, name: String?, instruction: String?) {}
             override fun getSubmethods() = emptyList<String>()
+            override fun getResponse(prompt: String?, echo: Boolean): CharArray {
+                return password.toCharArray()
+            }
             override fun respond(
                 resource: Resource<*>?,
                 name: String?,

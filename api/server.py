@@ -173,14 +173,20 @@ def configure(*, demo=False, no_camera=False, no_lidar=False, cam_width=848, cam
     app.state.lidar = lidar
 
 
+_cleaned_up = False
+
 def _cleanup():
     """Stop hardware readers — called on shutdown and atexit."""
-    if hasattr(app.state, "camera") and app.state.camera:
-        app.state.camera.stop()
-        app.state.camera = None
+    global _cleaned_up
+    if _cleaned_up:
+        return
+    _cleaned_up = True
     if hasattr(app.state, "lidar") and app.state.lidar:
         app.state.lidar.stop()
         app.state.lidar = None
+    if hasattr(app.state, "camera") and app.state.camera:
+        app.state.camera.stop()
+        app.state.camera = None
 
 
 @app.on_event("shutdown")
@@ -188,6 +194,5 @@ def shutdown():
     _cleanup()
 
 
-# atexit ensures motor stops even if uvicorn doesn't fire shutdown event
 import atexit
 atexit.register(_cleanup)

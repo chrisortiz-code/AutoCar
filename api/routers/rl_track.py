@@ -62,6 +62,7 @@ _latest_jpeg = None
 _latest_depth_jpeg = None
 _camera_reader = None
 _lidar_reader = None
+_last_client_poll = 0.0  # timestamp of last client status/stream request
 _cached_runner = None
 _cached_runner_path = None
 
@@ -95,6 +96,7 @@ MAX_RANGE_SPEED = 10.0
 # Target loss timeouts
 COAST_TIMEOUT = 0.5     # seconds: coast on last command
 STOP_TIMEOUT = 2.0      # seconds: stop and reset LSTM
+CLIENT_TIMEOUT = 3.0    # seconds without client poll → stop driving
 
 # Reactive obstacle avoidance — overrides policy when lidar sees close objects
 OBSTACLE_DANGER_MM = 700     # mm: start avoiding
@@ -515,8 +517,15 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
                     vx, vy, trans_speed, rot_speed = _scale_actions(raw_actions)
                     motor_cmd = [vx, vy, trans_speed, rot_speed]
 
-                    # Send motor command
-                    if bbox is None and not search_active and not avoiding:
+                    # Stop driving if client disconnected
+                    if now - _last_client_poll > CLIENT_TIMEOUT and _last_client_poll > 0:
+                        if driving:
+                            udp_sock.sendto(b"S", udp_dest)
+                            driving = False
+                            with _lock:
+                                _state["status_msg"] = "client disconnected"
+                    # Send motor command (or stop if negligible and target lost)
+                    elif bbox is None and not search_active and not avoiding:
                         time_lost = now - last_seen
                         if time_lost >= COAST_TIMEOUT and driving:
                             udp_sock.sendto(b"S", udp_dest)
@@ -671,14 +680,15 @@ class SetRefBody(BaseModel):
 class RLStartBody(BaseModel):
     desired_dist: float = Field(1.0, description="Target follow distance in meters")
     checkpoint: str = Field("", description="Model checkpoint path (empty = default)")
-    backend: str = Field("nanotrack", description="Tracker backend: nanotrack, sift, histogram")
+    backend: str = Field("nanotrack", description="Tracker backend: nanotrack, sift, orb, akaze, histogram")
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────
 
 @router.post("/start")
 def start_rl(body: RLStartBody = RLStartBody()):
-    global _tracker_thread
+    global _tracker_thread, _last_client_poll
+    _last_client_poll = time.time()
     if _tracker_thread and _tracker_thread.is_alive():
         return {"ok": False, "error": "already running"}
 
@@ -741,6 +751,8 @@ def list_checkpoints():
 
 @router.get("/status")
 def rl_status():
+    global _last_client_poll
+    _last_client_poll = time.time()
     with _lock:
         return dict(_state)
 
@@ -748,7 +760,9 @@ def rl_status():
 @stream_router.get("/stream")
 def rl_stream():
     def _generate():
+        global _last_client_poll
         while True:
+            _last_client_poll = time.time()
             with _lock:
                 jpeg = _latest_jpeg
             if jpeg:
@@ -767,7 +781,9 @@ def rl_stream():
 @stream_router.get("/depth_stream")
 def rl_depth_stream():
     def _generate():
+        global _last_client_poll
         while True:
+            _last_client_poll = time.time()
             with _lock:
                 jpeg = _latest_depth_jpeg
             if jpeg:

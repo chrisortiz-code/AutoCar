@@ -349,7 +349,7 @@ class LidarReader:
                 rev_dt = now - last_rev_time
                 rev_hz = 1.0 / rev_dt if rev_dt > 0 else 999
 
-                if express and rev_hz > 30:
+                if express and rev_hz > 60:
                     false_revs += 1
                     if false_revs >= 5:
                         raise RuntimeError(f"corrupt data ({rev_hz:.0f}Hz)")

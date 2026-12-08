@@ -155,7 +155,6 @@ class CANAdapter:
         self._mc.on_fault(_adapt)
 
     def connect(self):
-        _reset_can()
         self._mc.connect()
 
     def shutdown(self):

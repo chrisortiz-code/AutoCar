@@ -6,13 +6,24 @@ Drop-in replacement for LidarProcess / LidarReader: exposes the same
 get_scan() / start() / stop() interface.
 """
 
+import ctypes
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
 import time
 import urllib.request
+
+
+def _die_with_parent():
+    """Set PR_SET_PDEATHSIG so this child gets SIGTERM when the parent exits."""
+    try:
+        libc = ctypes.CDLL("libc.so.6", use_errno=True)
+        libc.prctl(1, signal.SIGTERM)
+    except Exception:
+        pass
 
 
 class LidarProxy:
@@ -59,8 +70,9 @@ class LidarProxy:
         self._process = subprocess.Popen(
             cmd,
             cwd=project_root,
-            stdout=sys.stdout,   # show viewer output
-            stderr=sys.stderr,   # show viewer errors
+            stdout=sys.stdout,
+            stderr=sys.stderr,
+            preexec_fn=_die_with_parent,
         )
         print(f"[LidarProxy] PID {self._process.pid}")
 
@@ -113,13 +125,13 @@ class LidarProxy:
             # Check if process is still alive
             if self._process and self._process.poll() is not None:
                 rc = self._process.returncode
+                if self._stop.is_set() or rc == 0:
+                    return
                 print(f"[LidarProxy] Viewer process died with code {rc}, restarting...")
                 with self._lock:
                     self._last_scan["connected"] = False
                     self._last_scan["error"] = f"viewer crashed ({rc})"
-                # Restart the viewer
                 self._restart()
-                # Wait for it to come back
                 time.sleep(3)
                 continue
 
@@ -156,6 +168,7 @@ class LidarProxy:
             cwd=project_root,
             stdout=sys.stdout,
             stderr=sys.stderr,
+            preexec_fn=_die_with_parent,
         )
 
     def get_scan(self):

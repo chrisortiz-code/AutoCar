@@ -45,6 +45,7 @@ _latest_jpeg = None
 _detector = None
 _cap = None
 _camera_reader = None  # set by set_camera_reader()
+_last_client_poll = 0.0  # timestamp of last client status/stream request
 
 
 def set_camera_reader(camera):
@@ -57,6 +58,7 @@ def set_camera_reader(camera):
 DEADZONE = 0.10
 MAX_ROT_SPEED = 3.0
 MAX_RANGE_SPEED = 5.0
+CLIENT_TIMEOUT = 3.0  # seconds without client poll → stop driving
 DEPTH_DEADZONE_MM = 150      # ignore depth errors smaller than this
 DEPTH_GAIN_MM = 1500.0       # depth error (mm) at which speed saturates
 DEPTH_CLUSTER_MM = 400       # max deviation from median to include in average
@@ -242,12 +244,22 @@ def _tracker_loop(backend, camera_index, follow_mode):
                             vx = (1.0 if depth_error > 0 else -1.0) * _clamp(range_mag, 0.0, 1.0)
                             trans_speed = abs(vx) * MAX_RANGE_SPEED
 
-                    if abs(rot_speed) < 0.01 and abs(vx) < 0.01:
+                    # Stop driving if client disconnected
+                    if now - _last_client_poll > CLIENT_TIMEOUT and _last_client_poll > 0:
+                        if driving:
+                            udp_sock.sendto(b"S", udp_dest)
+                            driving = False
+                            with _lock:
+                                _state["status_msg"] = "client disconnected"
+                    elif abs(rot_speed) < 0.01 and abs(vx) < 0.01:
                         if driving:
                             udp_sock.sendto(b"S", udp_dest)
                             driving = False
                     else:
-                        pkt = b"D" + struct.pack("<ffff", vx, 0.0, trans_speed, rot_speed)
+                        # Negate rot_speed: receiver also negates, so face-right
+                        # → positive error → negative here → receiver negates →
+                        # positive final = turn right toward face
+                        pkt = b"D" + struct.pack("<ffff", vx, 0.0, trans_speed, -rot_speed)
                         udp_sock.sendto(pkt, udp_dest)
                         driving = True
 
@@ -343,7 +355,8 @@ class StartBody(BaseModel):
 
 @router.post("/start")
 def start_tracking(body: StartBody = StartBody()):
-    global _tracker_thread
+    global _tracker_thread, _last_client_poll
+    _last_client_poll = time.time()
     if _tracker_thread and _tracker_thread.is_alive():
         return {"ok": False, "error": "already running"}
 
@@ -390,6 +403,8 @@ def stop_tracking():
 
 @router.get("/status")
 def face_status():
+    global _last_client_poll
+    _last_client_poll = time.time()
     with _lock:
         return dict(_state)
 
@@ -397,7 +412,9 @@ def face_status():
 @stream_router.get("/stream")
 def face_stream():
     def _generate():
+        global _last_client_poll
         while True:
+            _last_client_poll = time.time()
             with _lock:
                 jpeg = _latest_jpeg
             if jpeg:

@@ -14,6 +14,7 @@ import math
 import os
 import socket
 import struct
+import threading
 import time
 
 from dotenv import load_dotenv
@@ -54,18 +55,20 @@ def udp_dest():
     return _udp_dest
 
 
-def query_motor_status(timeout=0.3):
+_status_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+_status_sock.settimeout(0.8)
+_status_lock = threading.Lock()
+
+
+def query_motor_status(timeout=0.8):
     """Send b'?' to RELAY_PORT and return parsed JSON, or a fallback dict."""
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.settimeout(timeout)
-    try:
-        sock.sendto(b"?", (UDP_HOST, RELAY_PORT))
-        data, _ = sock.recvfrom(4096)
-        return json.loads(data.decode())
-    except (socket.timeout, OSError, json.JSONDecodeError):
-        return {"connected": [], "error": "receiver not responding"}
-    finally:
-        sock.close()
+    with _status_lock:
+        try:
+            _status_sock.sendto(b"?", (UDP_HOST, RELAY_PORT))
+            data, _ = _status_sock.recvfrom(4096)
+            return json.loads(data.decode())
+        except (socket.timeout, OSError, json.JSONDecodeError):
+            return {"connected": [], "error": "receiver not responding"}
 
 
 def send_drive(vx, vy, trans_speed, rot_speed):

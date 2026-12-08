@@ -43,6 +43,7 @@ _bbox_queue = []       # [(x1, y1, x2, y2)] normalized coords from drag
 _reset_flag = False
 _latest_jpeg = None
 _camera_reader = None
+_last_client_poll = 0.0  # timestamp of last client status/stream request
 
 
 def set_camera_reader(camera):
@@ -55,6 +56,7 @@ def set_camera_reader(camera):
 DEADZONE = 0.10
 MAX_ROT_SPEED = 3.0
 MAX_RANGE_SPEED = 5.0
+CLIENT_TIMEOUT = 3.0  # seconds without client poll → stop driving
 AREA_DEADZONE = 0.08
 AREA_GAIN = 0.70
 CONTROL_HZ = 20
@@ -279,12 +281,19 @@ def _tracker_loop(backend, follow_mode):
                                     vx = (1.0 if area_error > 0 else -1.0) * _clamp(range_mag, 0.0, 1.0)
 
                         trans_speed = abs(vx) * MAX_RANGE_SPEED
-                        if abs(rot_speed) < 0.01 and abs(vx) < 0.01:
+                        # Stop driving if client disconnected
+                        if now - _last_client_poll > CLIENT_TIMEOUT and _last_client_poll > 0:
+                            if driving:
+                                udp_sock.sendto(b"S", udp_dest)
+                                driving = False
+                                with _lock:
+                                    _state["status_msg"] = "client disconnected"
+                        elif abs(rot_speed) < 0.01 and abs(vx) < 0.01:
                             if driving:
                                 udp_sock.sendto(b"S", udp_dest)
                                 driving = False
                         else:
-                            pkt = b"D" + struct.pack("<ffff", vx, 0.0, trans_speed, rot_speed)
+                            pkt = b"D" + struct.pack("<ffff", vx, 0.0, trans_speed, -rot_speed)
                             udp_sock.sendto(pkt, udp_dest)
                             driving = True
 
@@ -349,7 +358,8 @@ class TrackStartBody(BaseModel):
 
 @router.post("/start")
 def start_tracking(body: TrackStartBody = TrackStartBody()):
-    global _tracker_thread
+    global _tracker_thread, _last_client_poll
+    _last_client_poll = time.time()
     if _tracker_thread and _tracker_thread.is_alive():
         return {"ok": False, "error": "already running"}
 
@@ -388,6 +398,8 @@ def stop_tracking():
 
 @router.get("/status")
 def track_status():
+    global _last_client_poll
+    _last_client_poll = time.time()
     with _lock:
         return dict(_state)
 
@@ -395,7 +407,9 @@ def track_status():
 @stream_router.get("/stream")
 def track_stream():
     def _generate():
+        global _last_client_poll
         while True:
+            _last_client_poll = time.time()
             with _lock:
                 jpeg = _latest_jpeg
             if jpeg:

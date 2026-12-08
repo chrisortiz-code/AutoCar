@@ -87,6 +87,7 @@ fun RlViewport(
     val isIdle = status == "idle"
     val isLoading = status == "loading"
     val isActive = !isIdle && !isLoading && status != ""
+    val canDrag = isActive && rlState.modelLoaded
 
     val lidarForPlot = remember(lidarPoints) {
         lidarPoints.map { LidarPoint(angle = it.angle, dist_mm = it.distMm, quality = it.quality) }
@@ -111,7 +112,7 @@ fun RlViewport(
             Box(modifier = Modifier.fillMaxWidth()) {
                 DraggableMjpegView(
                     url = streamUrl,
-                    draggable = isActive,
+                    draggable = canDrag,
                     onBoxDrawn = { x1, y1, x2, y2 ->
                         rlVm.setReference(x1, y1, x2, y2)
                     },
@@ -119,7 +120,7 @@ fun RlViewport(
                 )
                 if (isActive && rlState.confidence == 0f) {
                     Text(
-                        text = "Draw box on target",
+                        text = if (canDrag) "Draw box on target" else "Loading model...",
                         style = MaterialTheme.typography.labelSmall,
                         color = Gold,
                         modifier = Modifier.align(Alignment.TopStart).padding(8.dp),

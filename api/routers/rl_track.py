@@ -52,6 +52,7 @@ _state = {
     "safety_active": False,
     "search_phase": "",
     "search_attempts": 0,
+    "model_loaded": False,
 }
 _tracker_thread = None
 _stop_event = threading.Event()
@@ -345,6 +346,7 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
                     _state["model_name"] = ckpt_name
                     _state["action_dim"] = runner.action_dim
                     _state["status_msg"] = ""
+                    _state["model_loaded"] = True
 
             # ── Get camera frame ──
             depth_frame = None
@@ -654,7 +656,7 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
         with _lock:
             _state.update(status="idle", confidence=0.0, actions=[0.0, 0.0, 0.0],
                           lstm_step=0, fps=0.0, search_phase="",
-                          search_attempts=0)
+                          search_attempts=0, model_loaded=False)
 
 
 # ── Request models ────────────────────────────────────────────────────

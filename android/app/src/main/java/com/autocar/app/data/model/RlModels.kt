@@ -23,6 +23,7 @@ data class RlState(
     @SerialName("model_name") val modelName: String = "",
     @SerialName("action_dim") val actionDim: Int = 3,
     @SerialName("safety_active") val safetyActive: Boolean = false,
+    @SerialName("model_loaded") val modelLoaded: Boolean = false,
 )
 
 @Serializable

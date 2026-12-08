@@ -543,12 +543,6 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
                             driving = False
                             with _heartbeat_lock:
                                 last_drive_pkt = None
-                    elif abs(trans_speed) < 0.01 and abs(rot_speed) < 0.01:
-                        if driving:
-                            udp_sock.sendto(b"S", udp_dest)
-                            driving = False
-                            with _heartbeat_lock:
-                                last_drive_pkt = None
                     else:
                         pkt = b"D" + struct.pack("<ffff", vx, vy, trans_speed, rot_speed)
                         udp_sock.sendto(pkt, udp_dest)

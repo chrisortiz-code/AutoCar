@@ -322,6 +322,8 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
     frozen_until = 0.0
     frozen_jpeg = None
     runner = None
+    last_drive_pkt = None
+    last_drive_send = 0.0
 
     fps_count = 0
     fps_t0 = time.perf_counter()
@@ -431,6 +433,11 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
                 if bbox is not None:
                     last_seen = now
 
+                # Heartbeat: re-send last drive packet to prevent receiver timeout
+                if last_drive_pkt is not None and (now - last_drive_send) > 0.15:
+                    udp_sock.sendto(last_drive_pkt, udp_dest)
+                    last_drive_send = now
+
                 # ── Run policy at POLICY_HZ ──
                 if now - last_policy_tick >= policy_interval:
                     # Get lidar scan (always, for reactive avoidance)
@@ -516,10 +523,13 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
                         if driving:
                             udp_sock.sendto(b"S", udp_dest)
                             driving = False
+                            last_drive_pkt = None
                     else:
                         pkt = b"D" + struct.pack("<ffff", vx, vy, trans_speed, rot_speed)
                         udp_sock.sendto(pkt, udp_dest)
                         driving = True
+                        last_drive_pkt = pkt
+                        last_drive_send = now
 
                     total_ms = tracker_ms + policy_ms
                     if bbox is not None:

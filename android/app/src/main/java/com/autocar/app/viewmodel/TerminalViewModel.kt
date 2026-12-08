@@ -53,6 +53,8 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
         private const val WORK_DIR = "/home/jamesortiz17/AutoCar"
         private const val API_CMD = "cd $WORK_DIR && python -m api"
         private const val RECEIVER_CMD = "cd $WORK_DIR && python robot/universal_receiver.py"
+        private const val KILL_API = "pkill -f 'python -m api' 2>/dev/null; sleep 0.5"
+        private const val KILL_RECEIVER = "pkill -f 'universal_receiver' 2>/dev/null; sleep 0.5"
     }
 
     fun connectSsh() = viewModelScope.launch(Dispatchers.IO) {
@@ -105,6 +107,10 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun startProcess(id: ProcessId) {
+        val killCmd = when (id) {
+            ProcessId.API_SERVER -> KILL_API
+            ProcessId.UNIVERSAL_RECEIVER -> KILL_RECEIVER
+        }
         val cmd = when (id) {
             ProcessId.API_SERVER -> API_CMD
             ProcessId.UNIVERSAL_RECEIVER -> RECEIVER_CMD
@@ -113,6 +119,13 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
 
         val job = viewModelScope.launch(Dispatchers.IO) {
             try {
+                // Kill any leftover process from a previous session
+                try {
+                    val kill = sshManager.execStreaming("$killCmd; echo __DONE__")
+                    kill.output.takeWhile { !it.contains("__DONE__") }.collect {}
+                    kill.stop()
+                } catch (_: Exception) {}
+
                 val process = sshManager.execStreaming(cmd)
                 when (id) {
                     ProcessId.API_SERVER -> apiProcess = process
@@ -153,6 +166,16 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
                     receiverProcess = null
                 }
             }
+            // Kill the remote process in case the PTY close didn't stop it
+            val killCmd = when (id) {
+                ProcessId.API_SERVER -> KILL_API
+                ProcessId.UNIVERSAL_RECEIVER -> KILL_RECEIVER
+            }
+            try {
+                val kill = sshManager.execStreaming("$killCmd; echo __DONE__")
+                kill.output.takeWhile { !it.contains("__DONE__") }.collect {}
+                kill.stop()
+            } catch (_: Exception) {}
             updateProcess(id) { it.copy(state = ProcessState.STOPPED) }
         }
     }

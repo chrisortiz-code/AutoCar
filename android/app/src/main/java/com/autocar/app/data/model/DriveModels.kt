@@ -30,8 +30,8 @@ data class MotorDetail(
 
 @Serializable
 data class DriveStatus(
-    val connected: List<Int> = emptyList(),
-    val armed: List<Int> = emptyList(),
+    val connected: List<String> = emptyList(),
+    val armed: List<String> = emptyList(),
     val moving: Boolean = false,
     val motors: Map<String, MotorDetail> = emptyMap(),
     val receiver_online: Boolean = false,

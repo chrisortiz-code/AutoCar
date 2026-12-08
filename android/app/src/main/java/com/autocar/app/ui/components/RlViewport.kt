@@ -344,8 +344,8 @@ fun RlDiagnosticsPanel(
             StatCell("Receiver", if (driveStatus.receiver_online) "Online" else "Offline", rcvColor)
             val roles = listOf("BL" to 0, "FL" to 1, "BR" to 2, "FR" to 3)
             roles.forEach { (role, nid) ->
-                val conn = nid in driveStatus.connected
-                val armed = nid in driveStatus.armed
+                val conn = role in driveStatus.connected
+                val armed = role in driveStatus.armed
                 val motor = driveStatus.motors[nid.toString()]
                 val (color, label) = when {
                     conn && armed -> StatusGreen to "%.1fA".format(motor?.current ?: 0f)

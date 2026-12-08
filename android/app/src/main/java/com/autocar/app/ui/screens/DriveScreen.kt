@@ -153,7 +153,8 @@ fun DriveScreen(
                 ) {
                     for (nid in 0..3) {
                         val motor = motorsData.motors[nid.toString()]
-                        val isConn = nid in motorsData.connected
+                        val role = motor?.role ?: listOf("BL", "FL", "BR", "FR").getOrElse(nid) { "?" }
+                        val isConn = role in motorsData.connected
                         val hasError = (motor?.error ?: 0) != 0
                         val isArmed = motor?.armed ?: false
                         val color = when {
@@ -162,7 +163,6 @@ fun DriveScreen(
                             isArmed -> StatusGreen
                             else -> StatusYellow
                         }
-                        val role = motor?.role ?: listOf("BL", "FL", "BR", "FR").getOrElse(nid) { "?" }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),

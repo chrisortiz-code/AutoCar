@@ -151,10 +151,11 @@ fun DashboardScreen(
             ) {
                 for (nid in 0..3) {
                     val motor = motorsData.motors[nid.toString()]
+                    val role = motor?.role ?: listOf("BL", "FL", "BR", "FR").getOrElse(nid) { "?" }
                     MotorCard(
                         nodeId = nid,
                         motor = motor,
-                        isConnected = nid in motorsData.connected,
+                        isConnected = role in motorsData.connected,
                         modifier = Modifier.weight(1f),
                     )
                 }

@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 
 enum class ProcessId { API_SERVER, UNIVERSAL_RECEIVER }
@@ -143,15 +144,18 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
         if (_gitPullRunning.value) return@launch
         _gitPullRunning.value = true
         _gitPullOutput.value = listOf("$ git pull")
+        var process: com.autocar.app.data.ssh.SshProcess? = null
         try {
-            val process = sshManager.execStreaming("cd $WORK_DIR && git pull")
-            process.output.collect { line ->
+            process = sshManager.execStreaming("cd $WORK_DIR && git pull; echo __DONE__")
+            process.output.takeWhile { !it.contains("__DONE__") }.collect { line ->
                 _gitPullOutput.value = (_gitPullOutput.value + line).takeLast(50)
             }
         } catch (e: Exception) {
             _gitPullOutput.value = _gitPullOutput.value + "[error] ${e.message}"
+        } finally {
+            process?.stop()
+            _gitPullRunning.value = false
         }
-        _gitPullRunning.value = false
     }
 
     private fun updateProcess(id: ProcessId, update: (ProcessStatus) -> ProcessStatus) {

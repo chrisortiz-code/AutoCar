@@ -58,6 +58,17 @@ class SshManager {
 
     fun isConnected(): Boolean = client?.isConnected == true
 
+    fun isAlive(): Boolean {
+        val ssh = client ?: return false
+        if (!ssh.isConnected) return false
+        return try {
+            ssh.transport.write(net.schmizz.sshj.common.SSHPacket(net.schmizz.sshj.common.Message.IGNORE))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /**
      * Execute a command and stream its stdout+stderr line-by-line as a Flow.
      * Returns an [SshProcess] that allows stopping the remote process.

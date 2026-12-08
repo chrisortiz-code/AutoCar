@@ -143,7 +143,7 @@ class LocalMap:
             # Use morphological dilation of unknown to find boundaries
             kernel = np.ones((3, 3), dtype=np.uint8)
             unknown_u8 = unknown.astype(np.uint8)
-            dilated = cv2.dilate(unknown_u8, kernel, iterations=1) if _has_cv2() else _dilate_simple(unknown_u8, kernel)
+            dilated = _cv2.dilate(unknown_u8, kernel, iterations=1) if _cv2 is not None else _dilate_simple(unknown_u8, kernel)
             frontier_mask = free & (dilated > 0)
 
             frontier_cells = np.argwhere(frontier_mask)
@@ -185,12 +185,10 @@ class LocalMap:
             return 1.0 - unknown / region.size
 
 
-def _has_cv2():
-    try:
-        import cv2
-        return True
-    except ImportError:
-        return False
+try:
+    import cv2 as _cv2
+except ImportError:
+    _cv2 = None
 
 
 def _dilate_simple(arr, kernel):

@@ -12,6 +12,7 @@ JETSON_UART = "/dev/ttyTHS1"
 
 import argparse
 import math
+import os
 import sys
 import threading
 import time
@@ -29,16 +30,11 @@ def _patch_pyrplidar():
     """
     try:
         import pyrplidar as _mod
-        # Fix byte order: protocol is little-endian
-        _orig_cabin_init = _mod.PyRPlidarDenseCabin.__init__
 
         def _cabin_init(self, raw_bytes):
             self.distance = raw_bytes[0] + (raw_bytes[1] << 8)
 
         _mod.PyRPlidarDenseCabin.__init__ = _cabin_init
-
-        # Fix _parse_capsule: don't << 2 for dense distances
-        _orig_parse = _mod.PyRPlidarScanDenseCapsule._parse_capsule
 
         @classmethod
         def _fixed_parse(cls, capsule_prev, capsule_current):
@@ -58,8 +54,7 @@ def _patch_pyrplidar():
                 if angle_q6 >= (360 << 6):
                     angle_q6 -= (360 << 6)
                 currentAngle_raw_q16 += angleInc_q16
-                # Dense cabin distance is already in mm — no << 2
-                dist_q2 = capsule_prev.cabins[pos].distance * 4  # store as q2 for MeasurementHQ
+                dist_q2 = capsule_prev.cabins[pos].distance * 4
                 node = _mod.PyRPlidarMeasurementHQ(syncBit, angle_q6, dist_q2)
                 nodes.append(node)
             return nodes
@@ -71,7 +66,6 @@ def _patch_pyrplidar():
 
 _patch_pyrplidar()
 
-# S2 uses 1M baud; A1/A2=115200, A3/S1=256000
 MODEL_BAUD = {
     "s2": 1_000_000,
     "s1": 256_000,
@@ -96,6 +90,9 @@ def list_serial_ports():
     return [p.device for p in serial.tools.list_ports.comports()]
 
 
+NUM_SLOTS = 4500
+
+
 class LidarReader:
     """Background scan reader for RPLIDAR devices."""
 
@@ -106,16 +103,15 @@ class LidarReader:
         self.demo = demo
         self.motor_pwm = motor_pwm
         self.use_normal_scan = use_normal_scan
-        self.express_mode = express_mode  # None=use typical, 0=Standard, 1=DenseBoost, 2=UltraDense
+        self.express_mode = express_mode
         self._lidar = None
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread = None
         self._connected = False
         self._error = None
-        self._scan = []  # list of {angle, dist_mm, quality}
+        self._scan = []
         self._scan_hz = 0.0
-        self._last_scan_time = 0.0
 
     @property
     def connected(self):
@@ -152,6 +148,16 @@ class LidarReader:
                 "error": self._error,
             }
 
+    def _flush_serial(self, lidar):
+        ser = getattr(lidar, '_serial', None)
+        if not ser:
+            return
+        try:
+            ser.reset_input_buffer()
+            ser.reset_output_buffer()
+        except Exception:
+            pass
+
     def _disconnect(self):
         lidar = self._lidar
         self._lidar = None
@@ -165,24 +171,67 @@ class LidarReader:
             lidar.set_motor_pwm(0)
         except Exception:
             pass
-        # Flush any remaining serial data before closing
-        try:
-            if hasattr(lidar, '_serial') and lidar._serial:
-                lidar._serial.reset_input_buffer()
-                lidar._serial.reset_output_buffer()
-        except Exception:
-            pass
-        time.sleep(0.1)
         try:
             lidar.disconnect()
         except Exception:
             pass
-        # Force-close the underlying serial port if pyrplidar didn't
+        ser = getattr(lidar, '_serial', None)
+        if ser:
+            try:
+                if ser.is_open:
+                    ser.close()
+            except Exception:
+                pass
+
+    def _reset_usb(self):
+        """Software-reset the USB device on Linux to recover from hub errors."""
+        if sys.platform != 'linux':
+            return
         try:
-            if hasattr(lidar, '_serial') and lidar._serial and lidar._serial.is_open:
-                lidar._serial.close()
+            import subprocess
+            result = subprocess.run(
+                ['readlink', '-f', f'/sys/class/tty/{self.port.split("/")[-1]}/device/../..'],
+                capture_output=True, text=True, timeout=5,
+            )
+            usb_path = result.stdout.strip()
+            auth_file = f"{usb_path}/authorized"
+            if os.path.exists(auth_file):
+                subprocess.run(['sh', '-c', f'echo 0 > {auth_file}'], timeout=5)
+                time.sleep(0.5)
+                subprocess.run(['sh', '-c', f'echo 1 > {auth_file}'], timeout=5)
+                time.sleep(1.0)
+                print("  USB device reset")
         except Exception:
             pass
+
+    def _reconnect(self, lidar):
+        """Stop scan, flush, disconnect, reconnect, restart motor."""
+        try:
+            lidar.stop()
+        except Exception:
+            pass
+        self._flush_serial(lidar)
+        ser = getattr(lidar, '_serial', None)
+        if ser:
+            try:
+                ser.timeout = 0.1
+                while ser.read(4096):
+                    pass
+                ser.timeout = 3
+            except Exception:
+                pass
+        try:
+            lidar.disconnect()
+        except Exception:
+            pass
+        self._reset_usb()
+        time.sleep(1.0)
+        lidar.connect(port=self.port, baudrate=self.baudrate, timeout=3)
+        self._flush_serial(lidar)
+        time.sleep(0.5)
+        self._lidar = lidar
+        lidar.set_motor_pwm(self.motor_pwm)
+        time.sleep(1.0)
 
     def _run(self):
         if self.demo:
@@ -198,21 +247,16 @@ class LidarReader:
         lidar = PyRPlidar()
         try:
             lidar.connect(port=self.port, baudrate=self.baudrate, timeout=3)
-            # Flush any stale data from previous session
-            if hasattr(lidar, '_serial') and lidar._serial:
-                lidar._serial.reset_input_buffer()
-                lidar._serial.reset_output_buffer()
+            self._flush_serial(lidar)
             time.sleep(0.2)
             self._lidar = lidar
 
-            # Retry get_info in case of sync errors from stale data
-            for attempt in range(3):
+            for _ in range(3):
                 try:
                     info = lidar.get_info()
                     break
                 except Exception:
-                    if hasattr(lidar, '_serial') and lidar._serial:
-                        lidar._serial.reset_input_buffer()
+                    self._flush_serial(lidar)
                     time.sleep(0.3)
             else:
                 raise RuntimeError("Failed to sync with lidar after 3 attempts")
@@ -227,11 +271,9 @@ class LidarReader:
             print(f"  motor PWM: {self.motor_pwm}")
             time.sleep(1.0)
 
-            if self.use_normal_scan:
-                print("  using NORMAL scan (fewer points, lower bandwidth)")
-                self._run_normal_scan(lidar)
-            else:
-                # S2 modes: 0=Standard, 1=DenseBoost, 2=UltraDense
+            express = not self.use_normal_scan
+            scan_mode = None
+            if express:
                 if self.express_mode is not None:
                     scan_mode = self.express_mode
                 else:
@@ -241,32 +283,22 @@ class LidarReader:
                         scan_mode = 1
                 mode_names = {0: "Standard", 1: "DenseBoost", 2: "UltraDense"}
                 print(f"  scan mode: {scan_mode} ({mode_names.get(scan_mode, '?')})")
+            else:
+                print("  using NORMAL scan (fewer points, lower bandwidth)")
 
-                while not self._stop.is_set():
+            while not self._stop.is_set():
+                try:
+                    self._scan_loop(lidar, express, scan_mode)
+                except Exception as e:
+                    if self._stop.is_set():
+                        break
+                    print(f"  {e}, reconnecting...")
                     try:
-                        self._run_scan_loop(lidar, scan_mode)
-                    except Exception as e:
-                        if self._stop.is_set():
-                            break
-                        print(f"  {e}, reconnecting...")
-                        self._resync(lidar)
-                        try:
-                            lidar.disconnect()
-                        except Exception:
-                            pass
-                        time.sleep(1.0)
-                        try:
-                            lidar.connect(port=self.port, baudrate=self.baudrate, timeout=3)
-                            if hasattr(lidar, '_serial') and lidar._serial:
-                                lidar._serial.reset_input_buffer()
-                            time.sleep(0.5)
-                            self._lidar = lidar
-                            lidar.set_motor_pwm(self.motor_pwm)
-                            time.sleep(1.0)
-                            print("  reconnected, resuming scan...")
-                        except Exception as e2:
-                            print(f"  reconnect failed ({e2}), retrying in 3s...")
-                            time.sleep(3.0)
+                        self._reconnect(lidar)
+                        print("  reconnected, resuming scan...")
+                    except Exception as e2:
+                        print(f"  reconnect failed ({e2}), retrying in 3s...")
+                        time.sleep(3.0)
         except Exception as exc:
             with self._lock:
                 self._connected = False
@@ -278,151 +310,70 @@ class LidarReader:
             with self._lock:
                 self._connected = False
 
-    def _run_normal_scan(self, lidar):
-        """Normal scan mode — ~400 points/rev, simple 5-byte packets.
+    def _scan_loop(self, lidar, express, scan_mode):
+        """Unified scan loop for both normal and express modes."""
+        if express:
+            scan_gen = lidar.start_scan_express(scan_mode)
+        else:
+            scan_gen = lidar.start_scan()
 
-        Much lower data rate than express/dense modes, works reliably
-        on bandwidth-limited connections like GPIO UART.
-        """
-        scan_gen = lidar.start_scan()
-
-        NUM_SLOTS = 4500
         buf = [None] * NUM_SLOTS
         scan_times = []
         prev_angle = -1.0
         update_count = 0
-
-        try:
-            for measurement in scan_gen():
-                if self._stop.is_set():
-                    break
-
-                angle = measurement.angle
-                dist = measurement.distance
-                quality = measurement.quality
-                new_scan = measurement.start_flag
-
-                now = time.perf_counter()
-
-                if 0 < dist < 30000:
-                    slot = int(angle * NUM_SLOTS / 360.0) % NUM_SLOTS
-                    buf[slot] = (round(angle, 2), int(dist), int(quality), now)
-                    update_count += 1
-
-                # new_scan flag marks the start of a new revolution
-                if new_scan:
-                    if self._last_scan_time:
-                        rev_dt = now - self._last_scan_time
-                        scan_times.append(rev_dt)
-                        if len(scan_times) > 20:
-                            scan_times.pop(0)
-                        self._scan_hz = 1.0 / (sum(scan_times) / len(scan_times))
-                    self._last_scan_time = now
-
-                    # Push snapshot on each revolution
-                    cutoff = now - 0.5
-                    snapshot = [
-                        {"angle": b[0], "dist_mm": b[1], "quality": b[2]}
-                        for b in buf if b is not None and b[3] > cutoff
-                    ]
-                    with self._lock:
-                        self._scan = snapshot
-
-                prev_angle = angle
-        except Exception as e:
-            print(f"  normal scan error: {e}")
-
-    def _run_scan_loop(self, lidar, scan_mode):
-        """Run one scan session. Returns on corruption to allow restart."""
-        scan_gen = lidar.start_scan_express(scan_mode)
-
-        NUM_SLOTS = 4500
-        buf = [None] * NUM_SLOTS
-        scan_times = []
-        prev_angle = -1.0
-        update_count = 0
-        # Corruption detection
-        false_revs = 0  # consecutive impossibly fast revolutions
+        false_revs = 0
         last_rev_time = 0.0
 
-        try:
-            for measurement in scan_gen():
-                if self._stop.is_set():
-                    return
+        for measurement in scan_gen():
+            if self._stop.is_set():
+                return
 
-                angle = measurement.angle
-                dist = measurement.distance
-                quality = measurement.quality
+            angle = measurement.angle
+            dist = measurement.distance
+            quality = measurement.quality
+            now = time.perf_counter()
 
-                now = time.perf_counter()
+            if 0 < dist < 30000:
+                slot = int(angle * NUM_SLOTS / 360.0) % NUM_SLOTS
+                buf[slot] = (round(angle, 2), int(dist), int(quality), now)
+                update_count += 1
 
-                if 0 < dist < 30000:
-                    slot = int(angle * NUM_SLOTS / 360.0) % NUM_SLOTS
-                    buf[slot] = (round(angle, 2), int(dist), int(quality), now)
-                    update_count += 1
+            # Detect revolution boundary
+            is_new_rev = False
+            if not express:
+                is_new_rev = getattr(measurement, 'start_flag', False)
+            elif prev_angle > 300 and angle < 60:
+                is_new_rev = True
 
-                # Detect full revolution to update Hz counter
-                if prev_angle > 300 and angle < 60:
-                    if last_rev_time > 0:
-                        rev_dt = now - last_rev_time
-                        rev_hz = 1.0 / rev_dt if rev_dt > 0 else 999
+            if is_new_rev and last_rev_time > 0:
+                rev_dt = now - last_rev_time
+                rev_hz = 1.0 / rev_dt if rev_dt > 0 else 999
 
-                        # S2 max spin is ~15Hz. Anything above 30Hz is likely corrupt data,
-                        # but angle jitter near 360/0 boundary can cause occasional false
-                        # positives — require 5 consecutive before declaring corruption.
-                        if rev_hz > 30:
-                            false_revs += 1
-                            if false_revs >= 5:
-                                raise RuntimeError(f"corrupt data ({rev_hz:.0f}Hz)")
-                        else:
-                            false_revs = 0
-                            scan_times.append(rev_dt)
-                            if len(scan_times) > 20:
-                                scan_times.pop(0)
-                            self._scan_hz = 1.0 / (sum(scan_times) / len(scan_times))
+                if express and rev_hz > 30:
+                    false_revs += 1
+                    if false_revs >= 5:
+                        raise RuntimeError(f"corrupt data ({rev_hz:.0f}Hz)")
+                else:
+                    false_revs = 0
+                    scan_times.append(rev_dt)
+                    if len(scan_times) > 20:
+                        scan_times.pop(0)
+                    self._scan_hz = 1.0 / (sum(scan_times) / len(scan_times))
 
-                    last_rev_time = now
+            if is_new_rev:
+                last_rev_time = now
 
-                prev_angle = angle
+            prev_angle = angle
 
-                # Push snapshot to viewer every ~360 points
-                if update_count >= 360:
-                    update_count = 0
-                    cutoff = now - 0.5
-                    snapshot = [
-                        {"angle": b[0], "dist_mm": b[1], "quality": b[2]}
-                        for b in buf if b is not None and b[3] > cutoff
-                    ]
-                    with self._lock:
-                        self._scan = snapshot
-        except Exception:
-            raise  # let outer loop handle reconnect
-
-    def _resync(self, lidar):
-        """Stop scan, flush serial buffer, and pause before restarting."""
-        try:
-            lidar.stop()
-        except Exception:
-            pass
-        # Drain and flush repeatedly to clear all in-flight data
-        ser = getattr(lidar, '_serial', None)
-        if ser:
-            for _ in range(5):
-                try:
-                    ser.reset_input_buffer()
-                    ser.reset_output_buffer()
-                except Exception:
-                    pass
-                time.sleep(0.1)
-            # Read and discard anything still arriving
-            try:
-                ser.timeout = 0.1
-                while ser.read(4096):
-                    pass
-                ser.timeout = 3
-            except Exception:
-                pass
-        time.sleep(0.5)
+            if update_count >= 360:
+                update_count = 0
+                cutoff = now - 0.5
+                snapshot = [
+                    {"angle": b[0], "dist_mm": b[1], "quality": b[2]}
+                    for b in buf if b is not None and b[3] > cutoff
+                ]
+                with self._lock:
+                    self._scan = snapshot
 
     def _run_demo(self):
         """Synthetic scan for GUI testing without hardware."""

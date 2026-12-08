@@ -326,7 +326,21 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
     frozen_jpeg = None
     runner = None
     last_drive_pkt = None
-    last_drive_send = 0.0
+    _heartbeat_lock = threading.Lock()
+
+    def _heartbeat():
+        while not _stop_event.is_set():
+            with _heartbeat_lock:
+                pkt = last_drive_pkt
+            if pkt is not None:
+                try:
+                    udp_sock.sendto(pkt, udp_dest)
+                except Exception:
+                    pass
+            time.sleep(0.1)
+
+    hb_thread = threading.Thread(target=_heartbeat, daemon=True)
+    hb_thread.start()
 
     fps_count = 0
     fps_t0 = time.perf_counter()
@@ -437,11 +451,6 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
                 if bbox is not None:
                     last_seen = now
 
-                # Heartbeat: re-send last drive packet to prevent receiver timeout
-                if last_drive_pkt is not None and (now - last_drive_send) > 0.15:
-                    udp_sock.sendto(last_drive_pkt, udp_dest)
-                    last_drive_send = now
-
                 # ── Run policy at POLICY_HZ ──
                 if now - last_policy_tick >= policy_interval:
                     # Get lidar scan (always, for reactive avoidance)
@@ -522,6 +531,8 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
                         if driving:
                             udp_sock.sendto(b"S", udp_dest)
                             driving = False
+                            with _heartbeat_lock:
+                                last_drive_pkt = None
                             with _lock:
                                 _state["status_msg"] = "client disconnected"
                     # Send motor command (or stop if negligible and target lost)
@@ -530,17 +541,20 @@ def _rl_tracker_loop(desired_dist_m, checkpoint_path, backend="nanotrack"):
                         if time_lost >= COAST_TIMEOUT and driving:
                             udp_sock.sendto(b"S", udp_dest)
                             driving = False
+                            with _heartbeat_lock:
+                                last_drive_pkt = None
                     elif abs(trans_speed) < 0.01 and abs(rot_speed) < 0.01:
                         if driving:
                             udp_sock.sendto(b"S", udp_dest)
                             driving = False
-                            last_drive_pkt = None
+                            with _heartbeat_lock:
+                                last_drive_pkt = None
                     else:
                         pkt = b"D" + struct.pack("<ffff", vx, vy, trans_speed, rot_speed)
                         udp_sock.sendto(pkt, udp_dest)
                         driving = True
-                        last_drive_pkt = pkt
-                        last_drive_send = now
+                        with _heartbeat_lock:
+                            last_drive_pkt = pkt
 
                     total_ms = tracker_ms + policy_ms
                     if bbox is not None:

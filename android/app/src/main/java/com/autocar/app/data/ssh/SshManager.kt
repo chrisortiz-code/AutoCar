@@ -107,10 +107,50 @@ class SshManager {
         return SshProcess(session, cmd, outputFlow)
     }
 
+    fun startShell(): SshShell {
+        val ssh = client ?: throw IllegalStateException("Not connected")
+        val session = ssh.startSession()
+        session.allocateDefaultPTY()
+        val shell = session.startShell()
+
+        val outputFlow: Flow<String> = callbackFlow {
+            val reader = BufferedReader(InputStreamReader(shell.inputStream))
+            try {
+                reader.lineSequence().forEach { line ->
+                    if (!isActive) return@forEach
+                    trySend(line)
+                }
+            } catch (_: Exception) {}
+            awaitClose()
+        }
+
+        return SshShell(session, shell, outputFlow)
+    }
+
     fun disconnect() {
         try { client?.disconnect() } catch (_: Exception) {}
         client = null
     }
+}
+
+class SshShell(
+    private val session: Session,
+    private val shell: Session.Shell,
+    val output: Flow<String>,
+) {
+    fun write(input: String) {
+        try {
+            shell.outputStream.write((input + "\n").toByteArray())
+            shell.outputStream.flush()
+        } catch (_: Exception) {}
+    }
+
+    fun close() {
+        try { shell.close() } catch (_: Exception) {}
+        try { session.close() } catch (_: Exception) {}
+    }
+
+    val isOpen: Boolean get() = shell.isOpen
 }
 
 class SshProcess(

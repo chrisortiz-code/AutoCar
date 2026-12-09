@@ -15,7 +15,7 @@ import com.autocar.app.ui.screens.DashboardScreen
 import com.autocar.app.ui.theme.Gold
 import com.autocar.app.viewmodel.TerminalViewModel
 
-private val configTabs = listOf("Dashboard", "Terminal")
+private val configTabs = listOf("Dashboard", "Terminal", "Shell")
 
 @Composable
 fun ConfigViewport(
@@ -50,6 +50,7 @@ fun ConfigViewport(
             when (selectedTab) {
                 0 -> DashboardScreen()
                 1 -> TerminalViewport(terminalVm = terminalVm)
+                2 -> ShellViewport(terminalVm = terminalVm)
             }
         }
     }

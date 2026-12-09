@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.autocar.app.data.settings.SettingsStore
 import com.autocar.app.data.ssh.SshManager
 import com.autocar.app.data.ssh.SshProcess
+import com.autocar.app.data.ssh.SshShell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -48,6 +49,16 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
     private var receiverJob: Job? = null
     private var healthJob: Job? = null
 
+    // Interactive shell
+    private var shell: SshShell? = null
+    private var shellJob: Job? = null
+
+    private val _shellLines = MutableStateFlow<List<String>>(emptyList())
+    val shellLines: StateFlow<List<String>> = _shellLines.asStateFlow()
+
+    private val _shellOpen = MutableStateFlow(false)
+    val shellOpen: StateFlow<Boolean> = _shellOpen.asStateFlow()
+
     companion object {
         private const val MAX_LINES = 500
         private const val WORK_DIR = "/home/jamesortiz17/AutoCar"
@@ -78,6 +89,7 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
     fun disconnectSsh() {
         healthJob?.cancel()
         healthJob = null
+        closeShell()
         stopProcess(ProcessId.API_SERVER)
         stopProcess(ProcessId.UNIVERSAL_RECEIVER)
         sshManager.disconnect()
@@ -87,20 +99,26 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
     private fun startHealthCheck() {
         healthJob?.cancel()
         healthJob = viewModelScope.launch(Dispatchers.IO) {
+            var failures = 0
             while (true) {
                 delay(3000)
                 if (!sshManager.isAlive()) {
-                    apiProcess = null
-                    receiverProcess = null
-                    apiJob?.cancel()
-                    receiverJob?.cancel()
-                    apiJob = null
-                    receiverJob = null
-                    sshManager.disconnect()
-                    _state.value = TerminalUiState(
-                        connectionError = "Connection lost",
-                    )
-                    break
+                    failures++
+                    if (failures >= 3) {
+                        apiProcess = null
+                        receiverProcess = null
+                        apiJob?.cancel()
+                        receiverJob?.cancel()
+                        apiJob = null
+                        receiverJob = null
+                        sshManager.disconnect()
+                        _state.value = TerminalUiState(
+                            connectionError = "Connection lost",
+                        )
+                        break
+                    }
+                } else {
+                    failures = 0
                 }
             }
         }
@@ -180,6 +198,43 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun openShell() {
+        if (_shellOpen.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val s = sshManager.startShell()
+                shell = s
+                _shellOpen.value = true
+                _shellLines.value = emptyList()
+                shellJob = viewModelScope.launch(Dispatchers.IO) {
+                    s.output.collect { line ->
+                        _shellLines.value = (_shellLines.value + line).takeLast(MAX_LINES)
+                    }
+                    _shellOpen.value = false
+                }
+            } catch (e: Exception) {
+                _shellLines.value = listOf("[error] ${e.message}")
+                _shellOpen.value = false
+            }
+        }
+    }
+
+    fun sendToShell(command: String) {
+        shell?.write(command)
+    }
+
+    fun closeShell() {
+        shellJob?.cancel()
+        shellJob = null
+        shell?.close()
+        shell = null
+        _shellOpen.value = false
+    }
+
+    fun clearShell() {
+        _shellLines.value = emptyList()
+    }
+
     fun clearLog(id: ProcessId) {
         updateProcess(id) { it.copy(lines = emptyList()) }
     }
@@ -217,6 +272,7 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         healthJob?.cancel()
+        closeShell()
         apiProcess?.stop()
         receiverProcess?.stop()
         apiJob?.cancel()

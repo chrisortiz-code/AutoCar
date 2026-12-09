@@ -30,7 +30,7 @@ MOTORS = {
 }
 ALL_IDS = list(MOTORS.keys())
 DIFF_DRIVE_IDS = [0, 2]  # BL, BR
-MAX_VEL = 10.0  # turns/s
+MAX_VEL = 6.0   # turns/s
 
 # Diff-drive flag — set by api server at startup
 diff_drive = False

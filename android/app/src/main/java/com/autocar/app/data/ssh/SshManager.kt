@@ -37,6 +37,8 @@ class SshManager {
         disconnect()
         val ssh = SSHClient()
         ssh.addHostKeyVerifier(PromiscuousVerifier())
+        ssh.connectTimeout = 10_000
+        ssh.timeout = 10_000
         ssh.connect(host, 22)
         val pwFinder = object : PasswordFinder {
             override fun reqPassword(resource: Resource<*>?) = password.toCharArray()

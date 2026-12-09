@@ -220,7 +220,10 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun sendToShell(command: String) {
-        shell?.write(command)
+        val s = shell ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            s.write(command)
+        }
     }
 
     fun closeShell() {

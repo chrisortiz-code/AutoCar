@@ -39,7 +39,7 @@ ROLE_DIR = {
 ALL_ROLES = list(ROLES)
 
 # ── Defaults ────────────────────────────────────────────────────────
-MAX_VEL       = 10.0   # turns/s velocity limit
+MAX_VEL       = 6.0    # turns/s velocity limit
 CURRENT_LIMIT = 30.0   # amps
 VEL_RAMP_RATE = 5.0    # turns/s^2 — how fast velocity changes (lower = smoother)
 SCAN_TIMEOUT  = 10     # seconds per ODrive discovery

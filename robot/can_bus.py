@@ -34,7 +34,7 @@ CMD_SET_LIMITS     = 0x0F
 CMD_GET_IQ         = 0x14
 
 # ── Defaults ────────────────────────────────────────────────────────
-MAX_VEL       = 10.0   # turns/s velocity limit
+MAX_VEL       = 6.0    # turns/s velocity limit
 CURRENT_LIMIT = 30.0   # amps
 CAN_BITRATE    = 1000000
 SCAN_ATTEMPTS  = 5

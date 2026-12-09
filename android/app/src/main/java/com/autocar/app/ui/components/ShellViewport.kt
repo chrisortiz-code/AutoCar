@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -74,11 +75,20 @@ fun ShellViewport(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = if (shellOpen) "Shell Active" else if (termState.sshConnected) "SSH Connected" else "SSH Disconnected",
-                color = if (shellOpen) StatusGreen else if (termState.sshConnected) Gold else StatusRed,
-                style = MaterialTheme.typography.titleSmall,
-            )
+            Column {
+                Text(
+                    text = if (shellOpen) "Shell Active" else if (termState.sshConnected) "SSH Connected" else "SSH Disconnected",
+                    color = if (shellOpen) StatusGreen else if (termState.sshConnected) Gold else StatusRed,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                if (!termState.sshConnected && termState.connectionError != null) {
+                    Text(
+                        text = termState.connectionError!!,
+                        color = StatusRed.copy(alpha = 0.8f),
+                        fontSize = 11.sp,
+                    )
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (shellOpen) {
                     IconButton(onClick = { terminalVm.clearShell() }, modifier = Modifier.size(32.dp)) {
@@ -91,14 +101,28 @@ fun ShellViewport(
                     ) {
                         Text("Close", fontSize = 13.sp)
                     }
-                } else {
+                } else if (termState.sshConnected) {
                     Button(
                         onClick = { terminalVm.openShell() },
-                        enabled = termState.sshConnected,
                         colors = ButtonDefaults.buttonColors(containerColor = Gold),
                         modifier = Modifier.height(36.dp),
                     ) {
                         Text("Open Shell", color = GoldDark, fontSize = 13.sp)
+                    }
+                } else {
+                    Button(
+                        onClick = { terminalVm.connectSsh() },
+                        enabled = !termState.connecting,
+                        colors = ButtonDefaults.buttonColors(containerColor = Gold),
+                        modifier = Modifier.height(36.dp),
+                    ) {
+                        if (termState.connecting) {
+                            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = GoldDark)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Connecting…", color = GoldDark, fontSize = 13.sp)
+                        } else {
+                            Text("Connect SSH", color = GoldDark, fontSize = 13.sp)
+                        }
                     }
                 }
             }

@@ -71,7 +71,10 @@ fun RlViewport(
     val driveStatus by rlVm.driveStatus.collectAsState()
     val savedBackend by rlVm.savedBackend.collectAsState()
     val savedCheckpoint by rlVm.savedCheckpoint.collectAsState()
-    var selectedCheckpoint by remember(savedCheckpoint) { mutableStateOf(savedCheckpoint) }
+    var selectedCheckpoint by remember(savedCheckpoint, checkpoints) {
+        val valid = if (savedCheckpoint.isNotEmpty() && checkpoints.isNotEmpty() && savedCheckpoint !in checkpoints) "" else savedCheckpoint
+        mutableStateOf(valid)
+    }
     var selectedBackend by remember(savedBackend) { mutableStateOf(savedBackend) }
 
     val backends = listOf("nanotrack", "sift", "histogram")
@@ -590,8 +593,9 @@ private fun ModelSelector(
     onSelect: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val display = if (selected.isEmpty()) "Default (${checkpoints.firstOrNull() ?: "none"})"
-        else selected.removeSuffix(".pt")
+    val effective = if (selected.isNotEmpty() && selected !in checkpoints) "" else selected
+    val display = if (effective.isEmpty()) "Default (${checkpoints.firstOrNull() ?: "none"})"
+        else effective.removeSuffix(".pt")
 
     ExposedDropdownMenuBox(
         expanded = expanded,

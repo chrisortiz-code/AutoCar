@@ -21,21 +21,9 @@ class ModelProfile:
 
 
 MODEL_PROFILES = {
-    "largernet_3000it_2026-12-05_00-06-11": ModelProfile(
-        name="largernet_3000it_2026-12-05_00-06-11",
-        display_name="Large network (3,000 iters)",
-        training_run="2026-12-05_00-06-11",
-        depth_range_m=10.0,
-        lidar_range_m=30.0,
-        lidar_raw_bins=3000,
-        lidar_deploy_rays=360,
-        state_dim=18,
-        lidar_sector_count=12,
-        lidar_embedding_dim=128,
-    ),
-    "new_reward_v1_3000it_2026-12-05_11-40-22": ModelProfile(
-        name="new_reward_v1_3000it_2026-12-05_11-40-22",
-        display_name="New reward v1 (3,000 iters)",
+    "depth_largenet": ModelProfile(
+        name="depth_largenet",
+        display_name="Depth LargeNet",
         training_run="2026-12-05_11-40-22",
         depth_range_m=10.0,
         lidar_range_m=30.0,
@@ -45,8 +33,20 @@ MODEL_PROFILES = {
         lidar_sector_count=12,
         lidar_embedding_dim=128,
     ),
+    "rgbd_find": ModelProfile(
+        name="rgbd_find",
+        display_name="RGBD Find",
+        training_run="",
+        depth_range_m=10.0,
+        lidar_range_m=30.0,
+        lidar_raw_bins=3000,
+        lidar_deploy_rays=360,
+        state_dim=18,
+        lidar_sector_count=12,
+        lidar_embedding_dim=128,
+    ),
 }
-DEFAULT_MODEL = "new_reward_v1_3000it_2026-12-05_11-40-22"
+DEFAULT_MODEL = "depth_largenet"
 
 
 def _model_stem(value: str) -> str:

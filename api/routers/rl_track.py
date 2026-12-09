@@ -743,6 +743,9 @@ def stop_rl():
     return {"ok": True}
 
 
+_ALLOWED_CHECKPOINTS = {"depth_largenet", "rgbd_find"}
+
+
 @router.get("/checkpoints")
 def list_checkpoints():
     if not os.path.isdir(_CKPT_DIR):
@@ -753,7 +756,10 @@ def list_checkpoints():
         for f in os.listdir(_CKPT_DIR)
         if f.endswith("_traced_fp16.pt") and f.replace("_traced_fp16.pt", ".pt") not in raw
     }
-    files = sorted(raw | traced_only)
+    files = sorted(
+        f for f in (raw | traced_only)
+        if f.removesuffix(".pt") in _ALLOWED_CHECKPOINTS
+    )
     return {"checkpoints": files}
 
 
